@@ -1,4 +1,4 @@
-"""DecompStat Studio v0.3.0rc3 — Polished Panel FastListTemplate Scientific Workbench."""
+"""DecompStat Studio v0.3.0rc4 — Polished Panel FastListTemplate Scientific Workbench."""
 from __future__ import annotations
 
 import pathlib

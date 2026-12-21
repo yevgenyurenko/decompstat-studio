@@ -100,8 +100,8 @@ def test_u2_u3_u4_u5_studio_ui_structure_and_terminology() -> None:
 
 
 def test_release_metadata_consistency_and_ci_matrix() -> None:
-    """Verify consistent v0.3.0rc3 version, canonical ORCID, required release docs, and CI matrix."""
-    assert __version__ == "0.3.0rc3"
+    """Verify consistent v0.3.0rc4 version, canonical ORCID, required release docs, and CI matrix."""
+    assert __version__ == "0.3.0rc4"
 
     pyproj = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     m_ver = re.search(r'^version\s*=\s*"([^"]+)"', pyproj, re.MULTILINE)
@@ -117,6 +117,54 @@ def test_release_metadata_consistency_and_ci_matrix() -> None:
         assert required_doc in manifest, f"{required_doc} missing from MANIFEST.in"
 
     ci = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    assert "prefetch-references" in ci["jobs"]
+    assert "prefetch-references" in ci["jobs"]["test-matrix"]["needs"]
     matrix = ci["jobs"]["test-matrix"]["strategy"]["matrix"]
     assert set(matrix["os"]) == {"ubuntu-latest", "windows-latest", "macos-latest"}
     assert matrix["python-version"] == ["3.11", "3.12", "3.13"]
+
+
+def test_ci1_ci2_fetch_public_references_safe_extraction_and_fail_closed_offline(tmp_path: pathlib.Path) -> None:
+    """CI-1 / CI-2: verify exact Zenodo 24034056 member paths, zip-slip/symlink rejection,
+    and fail-closed offline verification on missing or corrupted files."""
+    import importlib.util
+    import stat
+    import zipfile
+
+    import pytest
+
+    script_path = REPO_ROOT / "scripts" / "fetch_public_references.py"
+    spec = importlib.util.spec_from_file_location("fetch_public_references", script_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    # Exact published Zenodo 24034056 member paths
+    braf_members = mod.RECORDS["braf"]["members"]
+    assert braf_members["STUDIO_REF_BRAF_CSV"][0] == "canonical/BRAF_RUN1.csv.gz"
+    assert braf_members["STUDIO_REF_BRAF_META"][0] == "canonical/BRAF_RUN1_metadata.json"
+
+    # Safe member path validation rejects traversal, absolute paths, and symlinks
+    for bad_name in ("../escape.csv", "/etc/passwd", "a/../../evil.csv", "C:/Windows/win.ini"):
+        zi = zipfile.ZipInfo(bad_name)
+        with pytest.raises(RuntimeError, match="Unsafe"):
+            mod._validate_safe_zip_member(zi)
+
+    zi_link = zipfile.ZipInfo("canonical/link.csv")
+    zi_link.external_attr = (stat.S_IFLNK | 0o777) << 16
+    with pytest.raises(RuntimeError, match="symlink"):
+        mod._validate_safe_zip_member(zi_link)
+
+    # --offline-only fails closed on missing files
+    empty_cache = tmp_path / "empty_cache"
+    empty_cache.mkdir()
+    with pytest.raises(RuntimeError, match="Offline verification failed"):
+        mod._download_and_extract(empty_cache, "braf", offline_only=True)
+
+    # --offline-only fails closed on corrupted SHA-256
+    corrupt_dir = empty_cache / "braf"
+    corrupt_dir.mkdir(parents=True)
+    (corrupt_dir / "BRAF_RUN1.csv.gz").write_bytes(b"corrupted")
+    (corrupt_dir / "BRAF_RUN1_metadata.json").write_bytes(b"{}")
+    with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
+        mod._download_and_extract(empty_cache, "braf", offline_only=True)

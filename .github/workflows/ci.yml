@@ -33,9 +33,35 @@ jobs:
       - run: pip install --upgrade pip ruff
       - run: ruff check src tests scripts
 
+  prefetch-references:
+    name: Prefetch & Verify Public Zenodo References
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore cached public Zenodo reference datasets
+        uses: actions/cache@v4
+        with:
+          path: .cache/public_refs
+          key: decompstat-public-refs-v2-${{ hashFiles('scripts/fetch_public_references.py') }}
+      - name: Fetch and SHA-256 verify public Zenodo reference datasets once
+        run: python scripts/fetch_public_references.py --cache-dir .cache/public_refs --datasets diclo braf --max-retries 5 --timeout 90
+      - name: Upload SHA-256 verified reference datasets for downstream matrix jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-public-refs
+          path: |
+            .cache/public_refs/diclo
+            .cache/public_refs/braf
+          retention-days: 1
+          if-no-files-found: error
+
   test-matrix:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
+    needs: [prefetch-references]
     strategy:
       fail-fast: false
       matrix:
@@ -50,13 +76,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
-      - name: Restore cached public Zenodo reference datasets
-        uses: actions/cache@v4
+      - name: Download prefetched public Zenodo reference datasets
+        uses: actions/download-artifact@v4
         with:
+          name: verified-public-refs
           path: .cache/public_refs
-          key: decompstat-public-refs-v1
-      - name: Fetch and SHA-256 verify public Zenodo reference datasets
-        run: python scripts/fetch_public_references.py --cache-dir .cache/public_refs --write-github-env
+      - name: Verify reference dataset SHA-256 digests offline (fail closed)
+        run: python scripts/fetch_public_references.py --cache-dir .cache/public_refs --datasets diclo braf --offline-only --write-github-env
       - name: Run unit, regression, security, and real-reference parity tests
         env:
           STUDIO_REQUIRE_PUBLIC_REF: "1"
@@ -130,7 +156,7 @@ jobs:
   e2e-linux:
     name: Linux Browser E2E (Playwright Chromium)
     runs-on: ubuntu-latest
-    needs: [lint, validate-citation]
+    needs: [lint, validate-citation, prefetch-references]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -141,13 +167,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
           python -m playwright install --with-deps chromium
-      - name: Restore cached public Zenodo reference datasets
-        uses: actions/cache@v4
+      - name: Download prefetched Diclofenac-COX2 reference dataset
+        uses: actions/download-artifact@v4
         with:
+          name: verified-public-refs
           path: .cache/public_refs
-          key: decompstat-public-refs-v1
-      - name: Fetch Diclofenac-COX2 public reference dataset
-        run: python scripts/fetch_public_references.py --cache-dir .cache/public_refs --datasets diclo --write-github-env
+      - name: Verify Diclofenac-COX2 reference SHA-256 digests offline (fail closed)
+        run: python scripts/fetch_public_references.py --cache-dir .cache/public_refs --datasets diclo --offline-only --write-github-env
       - name: Run full offline + token-auth browser E2E suite
         run: python tests/e2e_playwright_studio.py e2e_out
       - name: Run default-port (5071) and multi-viewport (1280x720, 1440x900, 1920x1080) GUI checks

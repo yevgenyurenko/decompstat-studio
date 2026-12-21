@@ -222,6 +222,41 @@ def _assert_stale_state_stable(page, anchor: str, *, label: str, hold_s: float =
     }
 
 
+def _save_screenshot(page, path: pathlib.Path, *, timeout_ms: int = 90000) -> None:
+    """Bounded screenshot capture tolerant of slow software WebGL compositors on 2-vCPU CI runners."""
+    page.screenshot(path=str(path), timeout=timeout_ms, animations="disabled")
+
+
+def _wait_camera_settled(page, target_key: str, *, max_polls: int = 12) -> tuple[dict[str, Any], int]:
+    """Wait for observable WebGL render readiness & camera stability before a genuine mouse click.
+
+    Table/viewer selections trigger a 320 ms async 3Dmol zoomTo tween; polling getResidueScreenPos
+    across requestAnimationFrame pairs verifies the camera is no longer drifting before clicking.
+    """
+    prev: dict[str, Any] | None = None
+    for poll in range(1, max_polls + 1):
+        page.locator(".decompstat-mol3d-stage").scroll_into_view_if_needed()
+        pos = page.evaluate("(k) => window.__decompstat_mol3d.getResidueScreenPos(k)", target_key)
+        assert pos is not None, f"Could not project {target_key}"
+        # Wait two animation frames so any WebGL draw / residual tween settles observably
+        page.evaluate(
+            "() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
+        page.wait_for_timeout(120)
+        stats = page.evaluate("() => window.__decompstat_mol3d.getCanvasStats()")
+        if (
+            prev is not None
+            and stats.get("exists")
+            and stats.get("has_png_uri")
+            and abs(float(pos["x"]) - float(prev["x"])) < 1.0
+            and abs(float(pos["y"]) - float(prev["y"])) < 1.0
+        ):
+            return pos, poll
+        prev = pos
+    assert prev is not None
+    return prev, max_polls
+
+
 def _wait_viewer_ready_or_error(page, timeout_ms: int = 25000) -> None:
     """Phase 2E R3 / audit Section 4: wait on the success hook OR the error hook."""
     page.wait_for_function(
@@ -350,7 +385,7 @@ def main() -> None:
 
                 # Screenshot 1: Data & Inventory tab
                 s1 = ss_dir / "01_studio_data_inventory.png"
-                page.screenshot(path=str(s1))
+                _save_screenshot(page, s1)
                 evidence["screenshots"].append(s1.name)
 
                 # Run full DecompStat Analysis via sidebar button
@@ -364,14 +399,14 @@ def main() -> None:
                 tab2_text = page.locator("body").inner_text()
                 evidence["presentation_audit"]["tab2_raw_latex_absent"] = ("$g$" not in tab2_text and "$N_{\\text{eff}}$" not in tab2_text)
                 s2 = ss_dir / "02_studio_uncertainty_convergence.png"
-                page.screenshot(path=str(s2))
+                _save_screenshot(page, s2)
                 evidence["screenshots"].append(s2.name)
 
                 # Tab 3: Paired Comparison
                 page.get_by_text("3. Paired Diff", exact=False).first.click()
                 page.wait_for_timeout(700)
                 s3 = ss_dir / "03_studio_paired_comparison.png"
-                page.screenshot(path=str(s3))
+                _save_screenshot(page, s3)
                 evidence["screenshots"].append(s3.name)
 
                 # Tab 4: Rank Stability & Agreement
@@ -382,7 +417,7 @@ def main() -> None:
                     "$\\rho$" not in tab4_text and _any_visible(page, "Spearman ρ")
                 )
                 s4 = ss_dir / "04_studio_rank_stability_agreement.png"
-                page.screenshot(path=str(s4))
+                _save_screenshot(page, s4)
                 evidence["screenshots"].append(s4.name)
 
                 # Tab 5: Synchronized 3D Viewer
@@ -438,26 +473,46 @@ def main() -> None:
                     )
 
                 # Guardrail #1: ACTUAL WebGL canvas mouse click (NO JS callback fallback!) across H:60, H:60D, H:149A, L:1A
+                # Wait for observable WebGL camera stability (resolves prior 320 ms zoomTo tween race on macOS SwiftShader)
+                # and record every genuine mouse-click attempt transparently (bounded max 2 attempts).
                 for target_key in ("H:60", "H:60D", "H:149A", "L:1A"):
-                    page.locator(".decompstat-mol3d-stage").scroll_into_view_if_needed()
-                    pos = page.evaluate("(k) => window.__decompstat_mol3d.getResidueScreenPos(k)", target_key)
-                    page.wait_for_timeout(300)
-                    assert pos is not None, f"Could not project {target_key}"
-                    page.mouse.click(pos["x"], pos["y"])
-                    try:
-                        # wait for the selection read-out to catch up (slow machines / software WebGL)
-                        page.wait_for_function(
-                            "(k) => Array.from(document.querySelectorAll('p')).some("
-                            "  (e) => e.innerText.includes('Active Selection') && e.innerText.includes(k))",
-                            arg=target_key,
-                            timeout=8000,
+                    attempt_records: list[dict[str, Any]] = []
+                    got_key = ""
+                    got_src = ""
+                    badge = ""
+                    pos: dict[str, Any] = {"x": 0.0, "y": 0.0}
+                    hit_exact = False
+                    for attempt_idx in range(1, 3):
+                        pos, settle_polls = _wait_camera_settled(page, target_key)
+                        page.mouse.click(pos["x"], pos["y"])
+                        try:
+                            page.wait_for_function(
+                                "(k) => window.__decompstat_mol3d.getSelectedKey() === k "
+                                "&& window.__decompstat_mol3d.getSelectionSource() === 'viewer' "
+                                "&& Array.from(document.querySelectorAll('p')).some("
+                                "  (e) => e.innerText.includes('Active Selection') && e.innerText.includes(k))",
+                                arg=target_key,
+                                timeout=8000,
+                            )
+                        except Exception:
+                            pass
+                        page.wait_for_timeout(400)
+                        got_key = page.evaluate("() => window.__decompstat_mol3d.getSelectedKey()")
+                        got_src = page.evaluate("() => window.__decompstat_mol3d.getSelectionSource()")
+                        badge = page.locator("p", has_text="Active Selection:").first.inner_text()
+                        hit_exact = (got_key == target_key and got_src == "viewer" and target_key in badge)
+                        attempt_records.append(
+                            {
+                                "attempt": attempt_idx,
+                                "settle_polls": settle_polls,
+                                "mouse_xy": [round(pos["x"], 1), round(pos["y"], 1)],
+                                "viewer_selected_key": got_key,
+                                "selection_source": got_src,
+                                "hit_exact": hit_exact,
+                            }
                         )
-                    except Exception:
-                        pass
-                    page.wait_for_timeout(400)
-                    got_key = page.evaluate("() => window.__decompstat_mol3d.getSelectedKey()")
-                    got_src = page.evaluate("() => window.__decompstat_mol3d.getSelectionSource()")
-                    badge = page.locator("p", has_text="Active Selection:").first.inner_text()
+                        if hit_exact:
+                            break
                     evidence["actual_mouse_3d_picking"].append(
                         {
                             "target_key": target_key,
@@ -465,12 +520,14 @@ def main() -> None:
                             "viewer_selected_key": got_key,
                             "selection_source": got_src,
                             "badge": badge,
-                            "direct_mouse_hit_exact": (got_key == target_key and got_src == "viewer" and target_key in badge),
+                            "attempts_used": len(attempt_records),
+                            "attempts": attempt_records,
+                            "direct_mouse_hit_exact": hit_exact,
                         }
                     )
                     if target_key == "H:60D":
                         s5 = ss_dir / "05_studio_3d_dual_channel_mouse_pick.png"
-                        page.screenshot(path=str(s5))
+                        _save_screenshot(page, s5)
                         evidence["screenshots"].append(s5.name)
 
                 # Tab 6: Export Reproducible Provenance Bundle
@@ -483,7 +540,7 @@ def main() -> None:
                 page.get_by_text("Exported reproducible bundle:", exact=False).first.wait_for(timeout=15000)
                 page.wait_for_timeout(400)
                 s6 = ss_dir / "06_studio_provenance_export.png"
-                page.screenshot(path=str(s6))
+                _save_screenshot(page, s6)
                 evidence["screenshots"].append(s6.name)
                 exported_dir = export_tmp / "e2e_verified_bundle"
                 exported_files = sorted(p.name for p in exported_dir.iterdir())
@@ -518,7 +575,7 @@ def main() -> None:
                 b1_param["changed_parameter"] = "seed 42 -> 43"
                 b1_param["stale_anchor"] = stale_anchor
                 s12 = ss_dir / "12_b1_parameter_change_invalidated.png"
-                page.screenshot(path=str(s12))
+                _save_screenshot(page, s12)
                 evidence["screenshots"].append(s12.name)
                 evidence["b1_parameter_change_stale"] = b1_param
 
@@ -566,7 +623,7 @@ def main() -> None:
                     previous_entity_visible = _any_visible(page, "H:ASP189")
                     b1_switch["previous_entity_text_visible"] = previous_entity_visible
                     s13 = ss_dir / "13_b1_dataset_switch_invalidated.png"
-                    page.screenshot(path=str(s13))
+                    _save_screenshot(page, s13)
                     evidence["screenshots"].append(s13.name)
                     evidence["b1_dataset_switch_stale"] = b1_switch
                     stale_info = {
@@ -591,13 +648,13 @@ def main() -> None:
                         "stale_state_after_dataset_switch": stale_info,
                     }
                     s7 = ss_dir / "07_public_reference_data_inventory.png"
-                    page.screenshot(path=str(s7))
+                    _save_screenshot(page, s7)
                     evidence["screenshots"].append(s7.name)
 
                     page.get_by_text("3. Paired Diff", exact=False).first.click()
                     page.wait_for_timeout(600)
                     s8 = ss_dir / "08_public_reference_paired_comparison.png"
-                    page.screenshot(path=str(s8))
+                    _save_screenshot(page, s8)
                     evidence["screenshots"].append(s8.name)
 
                     page.get_by_text("5. 3D Viewer", exact=False).first.click()
@@ -622,7 +679,7 @@ def main() -> None:
                     }
                     ref_info["coloured_keys"] = len(page.evaluate("() => window.__decompstat_mol3d.getColouredKeys()"))
                     s9 = ss_dir / "09_public_reference_3d_mapping.png"
-                    page.screenshot(path=str(s9))
+                    _save_screenshot(page, s9)
                     evidence["screenshots"].append(s9.name)
 
                     ref_export = export_tmp / "public_reference"
@@ -633,7 +690,7 @@ def main() -> None:
                     page.get_by_text("public_reference_bundle", exact=False).first.wait_for(timeout=15000)
                     ref_info["export_files"] = sorted(p.name for p in (ref_export / "public_reference_bundle").iterdir())
                     s10 = ss_dir / "10_public_reference_provenance_export.png"
-                    page.screenshot(path=str(s10))
+                    _save_screenshot(page, s10)
                     evidence["screenshots"].append(s10.name)
                     evidence["public_reference"] = ref_info
 
@@ -678,7 +735,7 @@ def main() -> None:
                     }"""
                 )
                 s11 = ss_dir / "11_blank_chain_pdb_3d.png"
-                page.screenshot(path=str(s11))
+                _save_screenshot(page, s11)
                 evidence["screenshots"].append(s11.name)
 
                 # Phase 3B: Native AMBER / gmx_MMPBSA import browser workflow
@@ -723,7 +780,7 @@ def main() -> None:
                 page.wait_for_timeout(300)
                 nat_refused_ok = _any_visible(page, "REFUSED [AVERAGED_ONLY]") and _any_visible(page, "-deo")
                 s15 = ss_dir / "15_phase3b_native_refusal_averaged_only.png"
-                page.screenshot(path=str(s15))
+                _save_screenshot(page, s15)
                 evidence["screenshots"].append(s15.name)
 
                 # 2. Two-protocol native AMBER preview -> explicit metadata -> convert & load (invalidates prior run!)
@@ -750,7 +807,7 @@ def main() -> None:
                 page.wait_for_timeout(500)
                 nat_export_disabled_after_load = _export_disabled(page)
                 s16 = ss_dir / "16_phase3b_native_two_protocol_import.png"
-                page.screenshot(path=str(s16))
+                _save_screenshot(page, s16)
                 evidence["screenshots"].append(s16.name)
 
                 # 3. Run analysis on assembled two-protocol native dataset -> verify Tab 3 paired + Tab 5 3D safeguard
@@ -766,7 +823,7 @@ def main() -> None:
                 page.wait_for_timeout(600)
                 nat_3d_disabled_ok = _any_visible(page, "3D colouring disabled for native MMPBSA.py / gmx_MMPBSA import")
                 s17 = ss_dir / "17_phase3b_native_3d_safeguard.png"
-                page.screenshot(path=str(s17))
+                _save_screenshot(page, s17)
                 evidence["screenshots"].append(s17.name)
 
                 # 4. Export bundle & verify native_import provenance + decompstat==1.0.1 replay!
@@ -779,7 +836,7 @@ def main() -> None:
                 page.get_by_text("native_e2e_bundle", exact=False).first.wait_for(timeout=15000)
                 page.wait_for_timeout(300)
                 s18 = ss_dir / "18_phase3b_native_provenance_export.png"
-                page.screenshot(path=str(s18))
+                _save_screenshot(page, s18)
                 evidence["screenshots"].append(s18.name)
 
                 nat_bundle_dir = nat_export_root / "native_e2e_bundle"
@@ -854,7 +911,7 @@ def main() -> None:
                 success_hook = fail_page.evaluate("() => window.__decompstat_mol3d !== undefined")
                 error_box_visible = _any_visible(fail_page, "3D molecular viewer failed to initialize")
                 s14 = ss_dir / "14_r3_webgl_failure_error.png"
-                fail_page.screenshot(path=str(s14))
+                _save_screenshot(fail_page, s14)
                 evidence["screenshots"].append(s14.name)
                 evidence["viewer_init_error"] = {
                     "webgl_forced_unavailable": True,
@@ -890,7 +947,7 @@ def main() -> None:
                 failure_info = {"error_type": type(exc).__name__, "error": str(exc)}
                 try:
                     fail_shot = ss_dir / "FAILURE_state.png"
-                    page.screenshot(path=str(fail_shot))
+                    _save_screenshot(page, fail_shot, timeout_ms=45000)
                     failure_info["screenshot"] = f"screenshots/{fail_shot.name}"
                 except Exception:
                     pass

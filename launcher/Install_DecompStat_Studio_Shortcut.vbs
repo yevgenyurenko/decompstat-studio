@@ -15,7 +15,7 @@ Set shortcut = WshShell.CreateShortcut(shortcutPath)
 shortcut.TargetPath = targetPath
 shortcut.WorkingDirectory = repoDir
 shortcut.WindowStyle = 1
-shortcut.Description = "Launch DecompStat Studio v0.3.0rc3 on 127.0.0.1:5071"
+shortcut.Description = "Launch DecompStat Studio v0.3.0rc4 on 127.0.0.1:5071"
 shortcut.IconLocation = fso.BuildPath(repoDir, ".venv\Scripts\pythonw.exe") & ",0"
 shortcut.Save
 

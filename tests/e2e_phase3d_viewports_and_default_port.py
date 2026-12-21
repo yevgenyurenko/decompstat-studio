@@ -254,7 +254,7 @@ def main() -> None:
                         for name in EXPECTED_TABS
                     )
                     ss_main = ss_dir / f"vp_{vp_name}_01_tabs_and_sidebar.png"
-                    page.screenshot(path=str(ss_main))
+                    page.screenshot(path=str(ss_main), timeout=90000, animations="disabled")
                     evidence["screenshots"].append(ss_main.name)
 
                     # Verify Tab 6 is directly clickable without horizontal scroll
@@ -292,7 +292,7 @@ def main() -> None:
                         and _in_viewport_visible(page, "Native file refused:")
                     )
                     ss_refusal = ss_dir / f"vp_{vp_name}_02_native_preview_refusal.png"
-                    page.screenshot(path=str(ss_refusal))
+                    page.screenshot(path=str(ss_refusal), timeout=90000, animations="disabled")
                     evidence["screenshots"].append(ss_refusal.name)
 
                     # U4 positive preview check (no manual scroll by test!)
@@ -305,7 +305,7 @@ def main() -> None:
                         and _in_viewport_visible(page, "Native file(s) validated and ready to convert")
                     )
                     ss_native = ss_dir / f"vp_{vp_name}_03_native_preview_and_labels.png"
-                    page.screenshot(path=str(ss_native))
+                    page.screenshot(path=str(ss_native), timeout=90000, animations="disabled")
                     evidence["screenshots"].append(ss_native.name)
 
                     evidence["viewports"][vp_name] = {

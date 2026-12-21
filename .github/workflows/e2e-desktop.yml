@@ -12,9 +12,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  prefetch-diclo:
+    name: Prefetch & Verify Diclofenac-COX2 Reference
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore cached public Zenodo reference datasets
+        uses: actions/cache@v4
+        with:
+          path: .cache/public_refs
+          key: decompstat-public-refs-v2-${{ hashFiles('scripts/fetch_public_references.py') }}
+      - name: Fetch and SHA-256 verify Diclofenac-COX2 reference dataset once
+        run: python scripts/fetch_public_references.py --cache-dir .cache/public_refs --datasets diclo --max-retries 5 --timeout 90
+      - name: Upload SHA-256 verified Diclofenac-COX2 reference
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-diclo-ref
+          path: .cache/public_refs/diclo
+          retention-days: 1
+          if-no-files-found: error
+
   e2e-desktop:
     name: Desktop E2E (${{ matrix.os }}, Python 3.12)
     runs-on: ${{ matrix.os }}
+    needs: [prefetch-diclo]
     strategy:
       fail-fast: false
       matrix:
@@ -29,15 +53,17 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
           python -m playwright install chromium
-      - name: Restore cached public Zenodo reference datasets
-        uses: actions/cache@v4
+      - name: Download prefetched Diclofenac-COX2 reference dataset
+        uses: actions/download-artifact@v4
         with:
-          path: .cache/public_refs
-          key: decompstat-public-refs-v1
-      - name: Fetch Diclofenac-COX2 public reference dataset
-        run: python scripts/fetch_public_references.py --cache-dir .cache/public_refs --datasets diclo --write-github-env
-      - name: Run browser E2E suite
+          name: verified-diclo-ref
+          path: .cache/public_refs/diclo
+      - name: Verify Diclofenac-COX2 reference SHA-256 digests offline (fail closed)
+        run: python scripts/fetch_public_references.py --cache-dir .cache/public_refs --datasets diclo --offline-only --write-github-env
+      - name: Run full browser E2E suite
         run: python tests/e2e_playwright_studio.py e2e_desktop_out
+      - name: Run default-port (5071) and multi-viewport (1280x720, 1440x900, 1920x1080) GUI checks
+        run: python tests/e2e_phase3d_viewports_and_default_port.py decompstat-studio e2e_desktop_out/phase3d_viewports
       - name: Upload E2E diagnostics
         if: always()
         uses: actions/upload-artifact@v4

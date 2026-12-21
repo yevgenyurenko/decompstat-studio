@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.3.0rc4] — 2026-12-21
+
+### Fixed (CI & Test Infrastructure Remediation — CI-1–CI-4)
+- **CI-1 (Published Zenodo `24034056` BRAF archive paths & safe extraction):** Updated `scripts/fetch_public_references.py` to match the exact published member paths inside `DecompStat_RC5_ZENODO_FINAL_DOC_CORRECTION_20261107.zip` (`canonical/BRAF_RUN1.csv.gz` and `canonical/BRAF_RUN1_metadata.json`) with verified SHA-256 digests and zip-slip/symlink extraction guards.
+- **CI-2 (Bounded HTTP retries & single prefetch stage):** Added bounded exponential-backoff HTTP retries (`--max-retries`, `--timeout`) and fail-closed `--offline-only` SHA-256 verification to `scripts/fetch_public_references.py`, plus a single `prefetch-references` job in `.github/workflows/ci.yml` and `.github/workflows/e2e-desktop.yml` distributing verified datasets via workflow artifacts without simultaneous Zenodo downloads.
+- **CI-3 (macOS 3D mouse-picking camera-settle readiness):** Added observable WebGL camera-stability polling across animation frames before genuine mouse clicks in `tests/e2e_playwright_studio.py`, with bounded diagnostic retry recording every attempt transparently (zero JS selection callbacks, zero assertion weakening).
+- **CI-4 (Windows screenshot timeout):** Added bounded screenshot helper (`timeout=90000, animations="disabled"`) across Playwright E2E scripts so 2-vCPU software-WebGL desktop runners complete the full E2E and multi-viewport suites cleanly.
+
+---
+
 ## [0.3.0rc3] — 2026-12-21
 
 ### Fixed (Phase 3C Acceptance Remediation — U1–U5)
