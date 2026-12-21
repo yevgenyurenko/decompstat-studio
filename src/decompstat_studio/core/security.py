@@ -146,7 +146,7 @@ class SessionTempManager:
 
     def _ensure_root(self) -> pathlib.Path:
         if self._root is None or not self._root.exists():
-            td = pathlib.Path(tempfile.mkdtemp(prefix="decompstat_studio_upload_"))
+            td = pathlib.Path(tempfile.mkdtemp(prefix="decompstat_studio_upload_")).resolve()
             try:
                 os.chmod(td, 0o700)
             except OSError:
@@ -178,7 +178,7 @@ class SessionTempManager:
     def make_subdir(self, prefix: str = "native_import_") -> pathlib.Path:
         """Create a unique subdirectory inside the session temp root (auto-cleaned on session end)."""
         root = self._ensure_root()
-        return pathlib.Path(tempfile.mkdtemp(prefix=prefix, dir=str(root)))
+        return pathlib.Path(tempfile.mkdtemp(prefix=prefix, dir=str(root))).resolve()
 
     def cleanup(self) -> bool:
         """Delete the session's temporary upload directory and all uploaded files."""

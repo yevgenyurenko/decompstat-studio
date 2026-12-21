@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.3.0rc5] — 2026-12-21
+
+### Fixed (Cross-Platform Hosted CI Remediation — X1–X3)
+- **X1 (Canonical session temp directory path):** Canonicalized `SessionTempManager._ensure_root()` and `make_subdir()` with `.resolve()` in `src/decompstat_studio/core/security.py`, eliminating macOS `/var` vs `/private/var` symlink and Windows 8.3 short-path (`RUNNER~1`) mismatches while preserving `0o700` permissions and containment checks.
+- **X2 (Cross-platform binary/line-ending preservation):** Added `.gitattributes` marking `src/decompstat_studio/assets/**` and `tests/fixtures/**` as `binary` (and source/data files LF) so Windows checkouts with `core.autocrlf=true` preserve exact asset and fixture SHA-256 checksums.
+- **X3 (Environment-scoped DecompStat CLI resolver):** Added `resolve_decompstat_cli_cmd()` in `src/decompstat_studio/core/exporters.py` (shared with parity/regression tests) to locate `decompstat` strictly within the active Python environment (`sysconfig.get_path("scripts")`, `sys.executable` directory / Windows `Scripts/`, or verified `[sys.executable, "-m", "decompstat.cli"]`), never falling back to an arbitrary `PATH` executable and failing closed if absent.
+
+---
+
 ## [0.3.0rc4] — 2026-12-21
 
 ### Fixed (CI & Test Infrastructure Remediation — CI-1–CI-4)

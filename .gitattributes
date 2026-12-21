@@ -1,0 +1,11 @@
+# Consistent line endings for shell scripts and Windows launchers
+*.sh text eol=lf
+*.bat text eol=crlf
+*.vbs text eol=crlf
+
+# Preserve exact bytes for vendored third-party assets, demo data, and checksum-verified test fixtures
+# (Placed last so these rules take precedence over any extension-based rules.)
+src/decompstat_studio/assets/** binary
+src/decompstat_studio/demo_data/** binary
+examples/** binary
+tests/fixtures/** binary

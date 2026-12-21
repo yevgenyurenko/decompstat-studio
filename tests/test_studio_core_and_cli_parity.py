@@ -6,7 +6,6 @@ import json
 import os
 import pathlib
 import subprocess
-import sys
 import time
 
 import numpy as np
@@ -16,7 +15,7 @@ import pytest
 
 from decompstat_studio.core.compute_manager import AnalysisRequest, ComputeJobManager, run_analysis_sync
 from decompstat_studio.core.dataset_cache import DatasetCache, build_conservative_metadata_template
-from decompstat_studio.core.exporters import export_reproducible_bundle
+from decompstat_studio.core.exporters import export_reproducible_bundle, resolve_decompstat_cli_cmd
 from decompstat_studio.core.structure_mapper import (
     PDBResidue,
     load_pdb_text,
@@ -28,9 +27,8 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 DEMO_DIR = REPO_ROOT / "examples" / "thrombin_1ppb"
 
 
-def _cli_exe() -> str:
-    exe = pathlib.Path(sys.executable).parent / ("decompstat.exe" if os.name == "nt" else "decompstat")
-    return str(exe)
+def _cli_cmd() -> list[str]:
+    return resolve_decompstat_cli_cmd()
 
 
 def test_dataset_cache_lru_and_security(tmp_path: pathlib.Path) -> None:
@@ -237,7 +235,7 @@ def _verify_real_dataset_cli_parity(
 
     sel_a = _sel(method_a)
     sel_b = _sel(method_b)
-    cli = _cli_exe()
+    cli_cmd = _cli_cmd()
 
     # Direct API parity for the Studio-specific per-entity uncertainty table.
     from decompstat.compare import block_bootstrap_mean, filter_by_selector
@@ -281,15 +279,15 @@ def _verify_real_dataset_cli_parity(
     cli_ra_p = tmp_path / "cli_ra.json"
 
     subprocess.run(
-        [cli, "compare", str(data_path), str(meta_path), "--ref", sel_a, "--target", sel_b, "--n-boot", str(n_boot), "--seed", str(seed), "--out", str(cli_comp_p)],
+        [*cli_cmd, "compare", str(data_path), str(meta_path), "--ref", sel_a, "--target", sel_b, "--n-boot", str(n_boot), "--seed", str(seed), "--out", str(cli_comp_p)],
         check=True, capture_output=True, text=True,
     )
     subprocess.run(
-        [cli, "rank-stability", str(data_path), str(meta_path), "--group", sel_a, "--top-k", str(top_k), "--n-boot", str(n_boot), "--seed", str(seed), "--out", str(cli_rs_p)],
+        [*cli_cmd, "rank-stability", str(data_path), str(meta_path), "--group", sel_a, "--top-k", str(top_k), "--n-boot", str(n_boot), "--seed", str(seed), "--out", str(cli_rs_p)],
         check=True, capture_output=True, text=True,
     )
     subprocess.run(
-        [cli, "rank-agreement", str(data_path), str(meta_path), "--group-a", sel_a, "--group-b", sel_b, "--top-k", str(top_k), "--out", str(cli_ra_p)],
+        [*cli_cmd, "rank-agreement", str(data_path), str(meta_path), "--group-a", sel_a, "--group-b", sel_b, "--top-k", str(top_k), "--out", str(cli_ra_p)],
         check=True, capture_output=True, text=True,
     )
 

@@ -19,7 +19,6 @@ import os
 import pathlib
 import stat
 import subprocess
-import sys
 import time
 
 import numpy as np
@@ -36,7 +35,11 @@ from decompstat_studio.core.compute_manager import (
 )
 from decompstat_studio.core.dataset_cache import DatasetCache
 from decompstat_studio.core.entity_keys import entity_key, has_unique_res_1
-from decompstat_studio.core.exporters import check_export_binding, export_reproducible_bundle
+from decompstat_studio.core.exporters import (
+    check_export_binding,
+    export_reproducible_bundle,
+    resolve_decompstat_cli_cmd,
+)
 from decompstat_studio.core.structure_mapper import (
     PDBResidue,
     load_pdb_text,
@@ -111,9 +114,8 @@ def req_for(data: pathlib.Path, meta: pathlib.Path, **kw) -> AnalysisRequest:
     return AnalysisRequest(**base)
 
 
-def _cli_exe() -> str:
-    exe = pathlib.Path(sys.executable).parent / ("decompstat.exe" if os.name == "nt" else "decompstat")
-    return str(exe)
+def _cli_cmd() -> list[str]:
+    return resolve_decompstat_cli_cmd()
 
 
 # ---------------------------------------------------------------------------------------
@@ -581,7 +583,7 @@ def test_f4_canonical_sample_order_and_per_entity_order_check(tmp_path: pathlib.
 # ---------------------------------------------------------------------------------------
 def _run_cli_rank_agreement(data: pathlib.Path, meta: pathlib.Path, sel_a: str, sel_b: str, out: pathlib.Path):
     return subprocess.run(
-        [_cli_exe(), "rank-agreement", str(data), str(meta), "--group-a", sel_a, "--group-b", sel_b, "--top-k", "2", "--out", str(out)],
+        [*_cli_cmd(), "rank-agreement", str(data), str(meta), "--group-a", sel_a, "--group-b", sel_b, "--top-k", "2", "--out", str(out)],
         capture_output=True,
         text=True,
     )

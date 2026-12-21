@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import importlib.util
 import json
 import os
 import pathlib
@@ -10,6 +11,7 @@ import platform
 import shlex
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 from importlib import metadata as importlib_metadata
@@ -21,6 +23,47 @@ import pandas as pd
 from decompstat_studio import __version__ as STUDIO_VERSION
 from decompstat_studio import get_source_commit
 from decompstat_studio.core.security import validate_safe_local_path
+
+
+def resolve_decompstat_cli_cmd() -> list[str]:
+    """Resolve the pinned ``decompstat`` CLI strictly within the active Python environment.
+
+    Never falls back to an arbitrary ``PATH`` lookup so reproducible replay always invokes
+    the pinned backend installed in ``sys.executable``'s environment. Checks environment-specific
+    script directories first, then falls back to the verified ``decompstat.cli`` module entry
+    point of the current interpreter.
+    """
+    exe_name = "decompstat.exe" if os.name == "nt" else "decompstat"
+    py_exe = pathlib.Path(sys.executable)
+    candidate_dirs: list[pathlib.Path] = []
+
+    scripts_dir = sysconfig.get_path("scripts")
+    if scripts_dir:
+        candidate_dirs.append(pathlib.Path(scripts_dir))
+    candidate_dirs.append(py_exe.parent)
+    if os.name == "nt":
+        candidate_dirs.append(py_exe.parent / "Scripts")
+    resolved_parent = py_exe.resolve().parent
+    candidate_dirs.append(resolved_parent)
+    if os.name == "nt":
+        candidate_dirs.append(resolved_parent / "Scripts")
+
+    seen: set[str] = set()
+    for d in candidate_dirs:
+        key = os.path.normcase(str(d))
+        if key in seen:
+            continue
+        seen.add(key)
+        cand = d / exe_name
+        if cand.is_file():
+            return [str(cand)]
+
+    if importlib.util.find_spec("decompstat.cli") is not None:
+        return [sys.executable, "-m", "decompstat.cli"]
+
+    raise FileNotFoundError(
+        "Could not locate the pinned 'decompstat' CLI or 'decompstat.cli' module in the active Python environment."
+    )
 
 
 def _collect_dependency_versions() -> dict[str, str]:
@@ -651,7 +694,7 @@ def verify_exported_bundle(
             n_boot = int(params["n_boot"])
             top_k = int(params["top_k"])
             seed = int(params["seed"])
-            cli_exe = str(pathlib.Path(sys.executable).parent / ("decompstat.exe" if os.name == "nt" else "decompstat"))
+            cli_cmd = resolve_decompstat_cli_cmd()
             dp_str = str(pathlib.Path(data_path).resolve())
             mp_str = str(pathlib.Path(meta_path).resolve())
 
@@ -679,7 +722,7 @@ def verify_exported_bundle(
                 if (bdir / "rank_stability.csv").is_file():
                     out_rs = tdp / "rs.csv"
                     subprocess.run(
-                        [cli_exe, "rank-stability", dp_str, mp_str, "--group", sel_a, "--top-k", str(top_k), "--n-boot", str(n_boot), "--seed", str(seed), "--out", str(out_rs)],
+                        [*cli_cmd, "rank-stability", dp_str, mp_str, "--group", sel_a, "--top-k", str(top_k), "--n-boot", str(n_boot), "--seed", str(seed), "--out", str(out_rs)],
                         check=True, capture_output=True, text=True,
                     )
                     d_rs = _max_csv_diff(bdir / "rank_stability.csv", out_rs)
@@ -692,7 +735,7 @@ def verify_exported_bundle(
                     sel_b = _selector_str(params, params["target_method"])
                     out_pc = tdp / "pc.csv"
                     subprocess.run(
-                        [cli_exe, "compare", dp_str, mp_str, "--ref", sel_a, "--target", sel_b, "--n-boot", str(n_boot), "--seed", str(seed), "--out", str(out_pc)],
+                        [*cli_cmd, "compare", dp_str, mp_str, "--ref", sel_a, "--target", sel_b, "--n-boot", str(n_boot), "--seed", str(seed), "--out", str(out_pc)],
                         check=True, capture_output=True, text=True,
                     )
                     d_pc = _max_csv_diff(bdir / "paired_comparison.csv", out_pc)
@@ -705,7 +748,7 @@ def verify_exported_bundle(
                     sel_b = _selector_str(params, params["target_method"])
                     out_ra = tdp / "ra.json"
                     subprocess.run(
-                        [cli_exe, "rank-agreement", dp_str, mp_str, "--group-a", sel_a, "--group-b", sel_b, "--top-k", str(top_k), "--out", str(out_ra)],
+                        [*cli_cmd, "rank-agreement", dp_str, mp_str, "--group-a", sel_a, "--group-b", sel_b, "--top-k", str(top_k), "--out", str(out_ra)],
                         check=True, capture_output=True, text=True,
                     )
                     ref_ra = json.loads((bdir / "rank_agreement.json").read_text(encoding="utf-8"))

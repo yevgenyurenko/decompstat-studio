@@ -6,7 +6,7 @@ set "BOKEH_RESOURCES=server"
 set "PORT=5071"
 if not "%~1"=="" set "PORT=%~1"
 echo ============================================================
-echo   DecompStat Studio v0.3.0rc4 (Offline Token-Protected Local Server)
+echo   DecompStat Studio v0.3.0rc5 (Offline Token-Protected Local Server)
 echo   Loopback port: %PORT%  (use Stop_DecompStat_Studio.bat %PORT% to stop)
 echo ============================================================
 if exist "%ROOT%\.venv\Scripts\python.exe" (
