@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.3.0rc6] — 2026-12-21
+
+### Fixed (Playwright Desktop E2E Harness Synchronization — X4)
+- **X4 (Observable `TextInput` commit & bounded Windows UI wait in Playwright E2E):** Confirmed from Attempt 2 diagnostics (`Native dataset converted & loaded` rendered cleanly in the application UI) that X4 was purely a Playwright/Panel test-harness synchronization & Windows 2-vCPU software-WebGL timeout issue, not an application defect. Added `_fill_and_commit()` (`fill` + `Tab` blur + `expect(locator).to_have_value()` + `expect(locator).not_to_be_focused()`, zero arbitrary sleeps) and bounded `UI_WAIT_MS` (`60s` Windows / `20s` POSIX) in `tests/e2e_playwright_studio.py`, preserving all functional assertions verbatim.
+
+---
+
 ## [0.3.0rc5] — 2026-12-21
 
 ### Fixed (Cross-Platform Hosted CI Remediation — X1–X3)

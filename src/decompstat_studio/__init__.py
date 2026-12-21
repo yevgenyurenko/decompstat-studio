@@ -4,7 +4,7 @@ from __future__ import annotations
 import pathlib
 import subprocess
 
-__version__ = "0.3.0rc5"
+__version__ = "0.3.0rc6"
 __build_commit__ = ""  # Populated when available or resolved dynamically from git checkout
 
 

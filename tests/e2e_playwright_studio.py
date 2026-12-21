@@ -25,10 +25,20 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import psutil
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 PORT = int(os.environ.get("STUDIO_E2E_PORT", "5071"))
 BASE_URL = f"http://127.0.0.1:{PORT}/"
+UI_WAIT_MS = 60000 if os.name == "nt" else 20000
+
+
+def _fill_and_commit(locator, value: str, *, timeout: int = UI_WAIT_MS) -> None:
+    """Fill a Panel/Bokeh TextInput, commit via Tab blur, and confirm observable DOM sync."""
+    locator.wait_for(state="visible", timeout=timeout)
+    locator.fill(value)
+    locator.press("Tab")
+    expect(locator).to_have_value(value, timeout=timeout)
+    expect(locator).not_to_be_focused(timeout=timeout)
 
 
 def _http_status(url: str) -> tuple[int, str]:
@@ -774,9 +784,9 @@ def main() -> None:
                 page.wait_for_timeout(400)
 
                 # 1. Refusal of real CC-BY averaged-only .dat
-                page.get_by_label("Protocol 1 Native File", exact=False).fill(str(avg_fixture))
+                _fill_and_commit(page.get_by_label("Protocol 1 Native File", exact=False), str(avg_fixture))
                 page.get_by_role("button", name="Detect & Preview Native File(s)").click()
-                page.get_by_text("REFUSED [AVERAGED_ONLY]", exact=False).first.wait_for(timeout=15000)
+                page.get_by_text("REFUSED [AVERAGED_ONLY]", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 page.wait_for_timeout(300)
                 nat_refused_ok = _any_visible(page, "REFUSED [AVERAGED_ONLY]") and _any_visible(page, "-deo")
                 s15 = ss_dir / "15_phase3b_native_refusal_averaged_only.png"
@@ -785,25 +795,22 @@ def main() -> None:
 
                 # 2. Two-protocol native AMBER preview -> explicit metadata -> convert & load (invalidates prior run!)
                 nat_save_dir = out_dir / "native_e2e_canonical"
-                page.get_by_label("Protocol 1 Native File", exact=False).fill(str(nat_gb2))
-                page.get_by_label("Protocol 2 Native File", exact=False).fill(str(nat_gb5))
+                _fill_and_commit(page.get_by_label("Protocol 1 Native File", exact=False), str(nat_gb2))
+                _fill_and_commit(page.get_by_label("Protocol 2 Native File", exact=False), str(nat_gb5))
                 page.get_by_role("button", name="Detect & Preview Native File(s)").click()
-                page.get_by_text("Native file(s) validated and ready to convert", exact=False).first.wait_for(timeout=15000)
+                page.get_by_text("Native file(s) validated and ready to convert", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 page.wait_for_timeout(300)
                 nat_preview_ok = _any_visible(page, "amber_mmpbsa") and _any_visible(page, "SUPPORTED")
 
-                page.get_by_label("System ID *", exact=False).fill("NATIVE_E2E")
-                page.get_by_label("State ID *", exact=False).fill("bound_complex")
-                page.get_by_label("Protocol 1 ID (method_id) *", exact=False).fill("GB2")
-                page.get_by_label("Protocol 1 Replica ID *", exact=False).fill("R1")
-                page.get_by_label("Protocol 2 ID (method_id)", exact=False).fill("GB5")
+                _fill_and_commit(page.get_by_label("System ID *", exact=False), "NATIVE_E2E")
+                _fill_and_commit(page.get_by_label("State ID *", exact=False), "bound_complex")
+                _fill_and_commit(page.get_by_label("Protocol 1 ID (method_id) *", exact=False), "GB2")
+                _fill_and_commit(page.get_by_label("Protocol 1 Replica ID *", exact=False), "R1")
+                _fill_and_commit(page.get_by_label("Protocol 2 ID (method_id)", exact=False), "GB5")
                 page.locator("input[type='checkbox']:visible").first.check()
-                save_dir_loc = page.get_by_label("Persistent Output Directory", exact=False)
-                save_dir_loc.fill(str(nat_save_dir))
-                save_dir_loc.press("Tab")
-                page.wait_for_timeout(200)
+                _fill_and_commit(page.get_by_label("Persistent Output Directory", exact=False), str(nat_save_dir))
                 page.get_by_role("button", name="Convert & Load Native Dataset(s)").click()
-                page.get_by_text("Native dataset converted & loaded", exact=False).first.wait_for(timeout=20000)
+                page.get_by_text("Native dataset converted & loaded", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 page.wait_for_timeout(500)
                 nat_export_disabled_after_load = _export_disabled(page)
                 s16 = ss_dir / "16_phase3b_native_two_protocol_import.png"
@@ -830,10 +837,10 @@ def main() -> None:
                 nat_export_root = export_tmp / "native_e2e_exports"
                 page.get_by_text("6. Provenance & Export", exact=False).first.click()
                 page.wait_for_timeout(400)
-                page.get_by_label("Export Output Directory").fill(str(nat_export_root))
-                page.get_by_label("Bundle Name (optional, non-overwriting)").fill("native_e2e_bundle")
+                _fill_and_commit(page.get_by_label("Export Output Directory"), str(nat_export_root))
+                _fill_and_commit(page.get_by_label("Bundle Name (optional, non-overwriting)"), "native_e2e_bundle")
                 page.get_by_role("button", name="Export Reproducible Provenance Bundle").click()
-                page.get_by_text("native_e2e_bundle", exact=False).first.wait_for(timeout=15000)
+                page.get_by_text("native_e2e_bundle", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 page.wait_for_timeout(300)
                 s18 = ss_dir / "18_phase3b_native_provenance_export.png"
                 _save_screenshot(page, s18)

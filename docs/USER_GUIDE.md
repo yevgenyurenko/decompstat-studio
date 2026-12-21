@@ -1,4 +1,4 @@
-# DecompStat Studio User Guide (`v0.3.0rc5`)
+# DecompStat Studio User Guide (`v0.3.0rc6`)
 
 This guide documents scientific conventions, input schemas, structural mapping rules, provenance verification, local security, and troubleshooting for **DecompStat Studio**.
 
@@ -12,7 +12,7 @@ DecompStat Studio provides an interactive, offline-capable graphical interface a
 |---|---|---|
 | `decompstat==1.0.1` | Published statistical backend & CLI | Published (`10.5281/zenodo.23954247`) |
 | `decompstat-mcp` `v0.1.1` | Read-only MCP server for AI assistants | Published (`10.5281/zenodo.25427271`) |
-| `decompstat-studio` `v0.3.0rc5` | Local graphical workbench (this package) | Public beta release candidate |
+| `decompstat-studio` `v0.3.0rc6` | Local graphical workbench (this package) | Public beta release candidate |
 | DecompStat-2 `polar` / AmberTools GB8 | Polar-response analysis & GPL-3.0 GB8 | **Excluded** from this release |
 
 All statistical estimators are called directly from `decompstat==1.0.1` without modification.
@@ -27,7 +27,7 @@ All statistical estimators are called directly from `decompstat==1.0.1` without 
 python -m venv .venv
 source .venv/bin/activate        # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install decompstat_studio-0.3.0rc5-py3-none-any.whl
+pip install decompstat_studio-0.3.0rc6-py3-none-any.whl
 ```
 
 ### Launching
@@ -81,7 +81,7 @@ Required metadata fields:
 
 DecompStat Studio shares a single native importer (`decompstat_studio.core.native_import`) between the **Tab 1 GUI** and the **`decompstat-studio import-native` CLI**. Detection is strictly content-based over full logical CSV records (supporting quoted embedded newlines); filename extensions are never trusted.
 
-### Supported-Format Matrix (`v0.3.0rc5`)
+### Supported-Format Matrix (`v0.3.0rc6`)
 
 | Format / Writer Shape | Support Status | Notes & Refusal Policy |
 |---|---|---|
@@ -204,5 +204,5 @@ Tab 5 uses locally bundled `3Dmol.js` (WebGL). If the viewer displays a **3D mol
 | Pairwise decompositions (multiple `res_2` per `res_1`) | Full tables, plots & exports; 3D residue colouring disabled with explanation |
 | Renumbered/mismatched PDB structures without known explicit offset | Fail-closed (3D colouring disabled) |
 | Nameless residue identifiers (`H:57`, `385`) in 3D | Unverified (never coloured) |
-| mmCIF, multi-model PDBs, HETATM/ligand 3D colouring | Out of scope in `v0.3.0rc5` |
-| DecompStat-2 polar-response (`polar`) or AmberTools GPL-3.0 GB8 | Excluded from `v0.3.0rc5` |
+| mmCIF, multi-model PDBs, HETATM/ligand 3D colouring | Out of scope in `v0.3.0rc6` |
+| DecompStat-2 polar-response (`polar`) or AmberTools GPL-3.0 GB8 | Excluded from `v0.3.0rc6` |
