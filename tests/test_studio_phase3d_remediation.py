@@ -1,0 +1,122 @@
+"""Phase 3D regression tests for U1–U5 remediation, release metadata, and CI alignment."""
+from __future__ import annotations
+
+import pathlib
+import re
+import subprocess
+import sys
+
+import yaml
+
+from decompstat_studio import __version__
+from decompstat_studio.cli import DEFAULT_PORT
+from decompstat_studio.ui.studio_app import _TABS_STYLESHEET, create_studio_app
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def test_u1_default_port_is_5071_across_cli_launchers_and_docs() -> None:
+    """U1: Browser-blocked SIP port 5060 must be replaced everywhere by browser-safe 5071."""
+    assert DEFAULT_PORT == 5071
+
+    help_serve = subprocess.run(
+        [sys.executable, "-m", "decompstat_studio.cli", "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    help_stop = subprocess.run(
+        [sys.executable, "-m", "decompstat_studio.cli", "stop", "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "5071" in help_serve and "5060" not in help_serve
+    assert "5071" in help_stop and "5060" not in help_stop
+
+    launcher_files = [
+        REPO_ROOT / "Launch_DecompStat_Studio.bat",
+        REPO_ROOT / "Stop_DecompStat_Studio.bat",
+        REPO_ROOT / "launcher" / "Launch_DecompStat_Studio_Silent.vbs",
+        REPO_ROOT / "launcher" / "Install_DecompStat_Studio_Shortcut.vbs",
+        REPO_ROOT / "launcher" / "launch_decompstat_studio.sh",
+        REPO_ROOT / "launcher" / "stop_decompstat_studio.sh",
+    ]
+    for fp in launcher_files:
+        txt = fp.read_text(encoding="utf-8")
+        assert "5071" in txt, f"{fp.name} must default to port 5071"
+        assert "5060" not in txt, f"{fp.name} still references blocked port 5060"
+
+    # Docs must document 5071 (port 5060 may only appear as a warning about why it is avoided)
+    for doc_rel in ("README.md", "docs/USER_GUIDE.md", "SECURITY.md"):
+        txt = (REPO_ROOT / doc_rel).read_text(encoding="utf-8")
+        assert "5071" in txt, f"{doc_rel} must reference port 5071"
+        assert "--port 5060" not in txt, f"{doc_rel} still shows --port 5060 command"
+        assert "127.0.0.1:5060" not in txt, f"{doc_rel} still shows 127.0.0.1:5060 URL"
+
+
+def test_u2_u3_u4_u5_studio_ui_structure_and_terminology() -> None:
+    """Verify concise wrapping tabs (U2), 2-column short native labels (U3), inline preview feedback (U4),
+    and harmonized Protocol terminology (U5) without breaking scientific safeguards."""
+    tmpl = create_studio_app(auto_load_demo=False)
+    tabs = tmpl.main[0]
+    tab_names = list(tabs._names)
+    assert tab_names == [
+        "1. Data & Inventory",
+        "2. Uncertainty",
+        "3. Paired Diff",
+        "4. Rank Stability",
+        "5. 3D Viewer",
+        "6. Provenance & Export",
+    ]
+    assert "flex-wrap: wrap" in _TABS_STYLESHEET
+    assert _TABS_STYLESHEET in list(tabs.stylesheets)
+
+    # Sidebar protocol terminology (U5)
+    sidebar_names = [getattr(obj, "name", "") for obj in tmpl.sidebar]
+    assert "Primary Protocol (method_id, Ref)" in sidebar_names
+    assert "Compare Protocol (Target, Optional)" in sidebar_names
+    assert "Primary Method (Ref)" not in sidebar_names
+    assert "Compare Method (Target, Optional)" not in sidebar_names
+
+    # Native import card layout (U3 & U4)
+    tab1 = tabs[0]
+    native_card = next(
+        obj for obj in tab1 if getattr(obj, "title", "").startswith("Import Native AMBER")
+    )
+    meta_rows = [
+        obj for obj in native_card if "decompstat-native-meta-row" in (getattr(obj, "css_classes", []) or [])
+    ]
+    assert len(meta_rows) == 3
+    for row in meta_rows:
+        assert len(row) == 2, "Metadata rows must use 2-column layout to prevent label overlap"
+        for widget in row:
+            assert len(widget.name) <= 28, f"Metadata label too long ({len(widget.name)} chars): {widget.name}"
+
+    preview_boxes = [
+        obj for obj in native_card if "decompstat-native-preview-box" in (getattr(obj, "css_classes", []) or [])
+    ]
+    assert len(preview_boxes) == 1
+
+
+def test_release_metadata_consistency_and_ci_matrix() -> None:
+    """Verify consistent v0.3.0rc3 version, canonical ORCID, required release docs, and CI matrix."""
+    assert __version__ == "0.3.0rc3"
+
+    pyproj = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    m_ver = re.search(r'^version\s*=\s*"([^"]+)"', pyproj, re.MULTILINE)
+    assert m_ver and m_ver.group(1) == __version__
+
+    cff = yaml.safe_load((REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8"))
+    assert cff["version"] == __version__
+    assert cff["authors"][0]["orcid"] == "https://orcid.org/0009-0003-9252-4791"
+
+    manifest = (REPO_ROOT / "MANIFEST.in").read_text(encoding="utf-8")
+    for required_doc in ("LICENSE", "THIRD_PARTY_NOTICES.md", "SECURITY.md", "CHANGELOG.md", "CITATION.cff", "README.md"):
+        assert (REPO_ROOT / required_doc).is_file(), f"Missing release file: {required_doc}"
+        assert required_doc in manifest, f"{required_doc} missing from MANIFEST.in"
+
+    ci = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    matrix = ci["jobs"]["test-matrix"]["strategy"]["matrix"]
+    assert set(matrix["os"]) == {"ubuntu-latest", "windows-latest", "macos-latest"}
+    assert matrix["python-version"] == ["3.11", "3.12", "3.13"]

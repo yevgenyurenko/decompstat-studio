@@ -1,0 +1,13 @@
+"Generalized Born Decomposition Energies
+"
+"
+"
+DELTAS:
+Total Decomposition Contribution (TDC)
+Frame #,Residue,Internal,van der Waals,Electrostatic,Polar Solvation,Non-Polar Solv.,TOTAL
+5,R:A:ALA:1,0.00,-1.25,-2.50,1.10,0.00,-2.65
+5,R:B:GLY:2:A,0.00,-0.50,-1.00,0.40,0.00,-1.10
+5,R::SER:3,0.00,-0.40,-0.80,0.30,0.00,-0.90
+7,R:A:ALA:1,0.00,-1.35,-2.10,1.00,0.00,-2.45
+7,R:B:GLY:2:A,0.00,-0.60,-0.90,0.50,0.00,-1.00
+7,R::SER:3,0.00,-0.30,-0.70,0.25,0.00,-0.75

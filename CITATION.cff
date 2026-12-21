@@ -1,0 +1,70 @@
+cff-version: 1.2.0
+message: "If you use DecompStat Studio in published research, please cite this software alongside the underlying DecompStat statistical backend and manuscript."
+title: "DecompStat Studio: Interactive Local Scientific GUI for DecompStat Statistical Auditing and 3D Uncertainty Visualization"
+type: software
+version: "0.3.0rc3"
+license: MIT
+repository-code: "https://github.com/yevgenyurenko/decompstat-studio"
+authors:
+  - family-names: Yurenko
+    given-names: Yevgen
+    affiliation: "Department of Physical Chemistry, Faculty of Science, Palacký University Olomouc"
+    orcid: "https://orcid.org/0009-0003-9252-4791"
+keywords:
+  - MM/PBSA
+  - MM/GBSA
+  - residue decomposition
+  - rank stability
+  - moving-block bootstrap
+  - 3Dmol.js
+  - computational chemistry
+  - reproducibility
+references:
+  - type: software
+    title: "DecompStat"
+    version: "1.0.1"
+    authors:
+      - family-names: Yurenko
+        given-names: Yevgen
+        affiliation: "Palacký University Olomouc"
+        orcid: "https://orcid.org/0009-0003-9252-4791"
+    doi: "10.5281/zenodo.23954247"
+    repository-code: "https://github.com/yevgenyurenko/decompstat"
+    license: MIT
+  - type: software
+    title: "decompstat-mcp: Open Scientific Model Context Protocol Interface for DecompStat"
+    version: "0.1.1"
+    authors:
+      - family-names: Yurenko
+        given-names: Yevgen
+        affiliation: "Department of Physical Chemistry, Faculty of Science, Palacký University Olomouc"
+        orcid: "https://orcid.org/0009-0003-9252-4791"
+    doi: "10.5281/zenodo.25427271"
+    repository-code: "https://github.com/yevgenyurenko/decompstat-mcp"
+    license: MIT
+  - type: data
+    title: "DecompStat residue-decomposition data for corrected PC1/p17 and BRAF(V600E)–LY3009120: finite-record ranking comparisons"
+    version: "1.0.0"
+    authors:
+      - family-names: Yurenko
+        given-names: Yevgen
+        affiliation: "Palacký University Olomouc"
+        orcid: "https://orcid.org/0009-0003-9252-4791"
+    doi: "10.5281/zenodo.24034056"
+  - type: data
+    title: "Reproducibility archive for \"Protocol and Sampling Sensitivity of Residue Rankings from MM/PBSA and MM/GBSA Decomposition\""
+    version: "1.0.2"
+    authors:
+      - family-names: Yurenko
+        given-names: Yevgen
+        affiliation: "Palacký University Olomouc"
+        orcid: "https://orcid.org/0009-0003-9252-4791"
+    doi: "10.5281/zenodo.22045660"
+  - type: article
+    title: "Protocol and Sampling Sensitivity of Residue Rankings from MM/PBSA and MM/GBSA Decomposition"
+    authors:
+      - family-names: Yurenko
+        given-names: Yevgen
+        affiliation: "Palacký University Olomouc"
+        orcid: "https://orcid.org/0009-0003-9252-4791"
+    doi: "10.26434/chemrxiv.15007333/v2"

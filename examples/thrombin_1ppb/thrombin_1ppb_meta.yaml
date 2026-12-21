@@ -1,0 +1,12 @@
+schema_version: '0.1'
+energy_unit: kcal/mol
+sign_convention: negative_is_stabilizing
+snapshots_shared_across_methods: true
+snapshot_definition: 80 paired synthetic AR(1) snapshots (20 ps stride) mapped 1-to-1
+  to CC0 RCSB 1PPB residues
+provenance:
+  source: Synthetic AR(1) Phase 2A PoC dataset mapped onto CC0 RCSB PDB 1PPB (chains
+    L/H + insertion codes)
+  methods:
+  - GB2
+  - GB5

@@ -1,0 +1,46 @@
+name: Desktop Browser E2E (Windows & macOS)
+
+# Prepared for the hosted remote validation stage after repository staging authorization.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: e2e-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-desktop:
+    name: Desktop E2E (${{ matrix.os }}, Python 3.12)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package and Playwright Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          python -m playwright install chromium
+      - name: Restore cached public Zenodo reference datasets
+        uses: actions/cache@v4
+        with:
+          path: .cache/public_refs
+          key: decompstat-public-refs-v1
+      - name: Fetch Diclofenac-COX2 public reference dataset
+        run: python scripts/fetch_public_references.py --cache-dir .cache/public_refs --datasets diclo --write-github-env
+      - name: Run browser E2E suite
+        run: python tests/e2e_playwright_studio.py e2e_desktop_out
+      - name: Upload E2E diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ matrix.os }}-diagnostics
+          path: e2e_desktop_out

@@ -1,0 +1,11 @@
+schema_version: '0.1'
+energy_unit: kcal/mol
+sign_convention: negative_is_stabilizing
+snapshots_shared_across_methods: false
+snapshot_definition: 'Synthetic example: sample_id is derived from native Frame # ordinal (1..2); no physical time assigned.'
+provenance:
+  importer: decompstat-studio native importer (design example, not implemented in v0.3.0 design)
+  native_format: AMBER MMPBSA.py FINAL_DECOMP_MMPBSA.csv (per-frame DELTAS, TDC)
+  source_file_sha256: 1ff777e9a344093e0d8baf91ed6bd2d978af338fd76fa58ba74fe4d5c10e7d76
+  frame_semantics: sequential ordinal Frame # from native file; startframe/interval not recoverable
+  residue_identity: Location token preserved verbatim; res_2 placeholder DECOMP_PARTNER_ALL

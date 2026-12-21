@@ -1,0 +1,19 @@
+Generalized Born Decomposition Energies
+
+Complex:
+
+Total Energy Decomposition:
+Frame #,Residue,Internal,van der Waals,Electrostatic,Polar Solvation,Non-Polar Solv.,TOTAL
+1,1,0.000,-1.250,-2.500,1.100,0.000,-2.650
+1,2,0.000,-0.500,-1.000,0.400,0.000,-1.100
+2,1,0.000,-1.350,-2.100,1.000,0.000,-2.450
+2,2,0.000,-0.600,-0.900,0.500,0.000,-1.000
+
+DELTAS:
+
+DELTA,Total Energy Decomposition:
+Frame #,Residue,Location,Internal,van der Waals,Electrostatic,Polar Solvation,Non-Polar Solv.,TOTAL
+1,ALA   1,R ALA   1,0.000,-1.250,-2.500,1.100,0.000,-2.650
+1,GLY   2,R GLY   2,0.000,-0.500,-1.000,0.400,0.000,-1.100
+2,ALA   1,R ALA   1,0.000,-1.350,-2.100,1.000,0.000,-2.450
+2,GLY   2,R GLY   2,0.000,-0.600,-0.900,0.500,0.000,-1.000

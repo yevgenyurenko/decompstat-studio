@@ -1,0 +1,5 @@
+sample_id,system_id,state_id,replica_id,method_id,frame_id,res_1,res_2,component,energy_unit,energy_total
+F0001,SYNTH_DEMO,bound_complex,R1,GB2_synthetic,1,R ALA   1,DECOMP_PARTNER_ALL,total,kcal/mol,-2.650
+F0001,SYNTH_DEMO,bound_complex,R1,GB2_synthetic,1,R GLY   2,DECOMP_PARTNER_ALL,total,kcal/mol,-1.100
+F0002,SYNTH_DEMO,bound_complex,R1,GB2_synthetic,2,R ALA   1,DECOMP_PARTNER_ALL,total,kcal/mol,-2.450
+F0002,SYNTH_DEMO,bound_complex,R1,GB2_synthetic,2,R GLY   2,DECOMP_PARTNER_ALL,total,kcal/mol,-1.000

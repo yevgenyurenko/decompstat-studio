@@ -1,0 +1,17 @@
+include LICENSE
+include THIRD_PARTY_NOTICES.md
+include SECURITY.md
+include CHANGELOG.md
+include CITATION.cff
+include README.md
+include requirements.txt
+include Launch_DecompStat_Studio.bat
+include Stop_DecompStat_Studio.bat
+recursive-include docs *.md
+recursive-include scripts *.py
+recursive-include launcher *.vbs *.sh
+recursive-include examples *.csv *.yaml *.pdb
+recursive-include src/decompstat_studio/assets *.js
+recursive-include src/decompstat_studio/demo_data *.csv *.yaml *.pdb
+recursive-include tests *.py
+recursive-include tests/fixtures *

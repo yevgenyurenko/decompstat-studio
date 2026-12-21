@@ -1,0 +1,71 @@
+{
+  "generated": "2026-12-20",
+  "fixtures": [
+    {
+      "file": "README.md",
+      "bytes": 3608,
+      "sha256": "659a476d15a2653c5d847d903f967003dcd07dfbd7acc26f818a2e48f52758d0",
+      "md5": "0521979863a2c905adc236f8ef52bcbb"
+    },
+    {
+      "file": "example_expected_canonical.csv",
+      "bytes": 510,
+      "sha256": "922694b159328947eb7185093a8359c3555f712847e07d5130f46215a3d58785",
+      "md5": "b110ca02798eb40f899970ff529d61bd"
+    },
+    {
+      "file": "example_expected_metadata.yaml",
+      "bytes": 719,
+      "sha256": "90aadcbf5b680b8454691424903120d4f5152c064e2fa21e2bd71e081a5fb349",
+      "md5": "57c16d57ab1910e7d870a61b5102a96a"
+    },
+    {
+      "file": "real_zenodo20695206_FINAL_DECOMP_MMPBSA.dat",
+      "bytes": 358183,
+      "sha256": "fb1916ed0f758468a4ec171a661adcbb7b5903b7da0af18ab71a1d71d54e698a",
+      "md5": "309a7634dba0438dc112d49a8fb75531"
+    },
+    {
+      "file": "synthetic_amber_idecomp1_averaged_only.dat",
+      "bytes": 781,
+      "sha256": "4d9df96f102d9637ba174a1ec3aa5a9c03e62cdd0f6e5451d6a69b12706cf4f7",
+      "md5": "462968308f3439a1903fab944a4af253"
+    },
+    {
+      "file": "synthetic_amber_idecomp1_perframe.csv",
+      "bytes": 722,
+      "sha256": "1ff777e9a344093e0d8baf91ed6bd2d978af338fd76fa58ba74fe4d5c10e7d76",
+      "md5": "634d83b46cbaff3549ff217b489c1b31"
+    },
+    {
+      "file": "synthetic_amber_idecomp3_pairwise_perframe.csv",
+      "bytes": 717,
+      "sha256": "8c8c55ef164a29a6e00fa328629965ab688c55f5999919898f42207a06d6221e",
+      "md5": "fae18f00da6dde510d41bddf1e473a93"
+    },
+    {
+      "file": "synthetic_amber_verbose_SDC_BDC.csv",
+      "bytes": 449,
+      "sha256": "d464342d3dad5f9996c5ffa35f9c921478a9b095397087e02ec0fc8cc8f8ae59",
+      "md5": "5481711bfc18fe91da9dcbf6868d6ff3"
+    },
+    {
+      "file": "synthetic_gmx_1.5_perframe.csv",
+      "bytes": 602,
+      "sha256": "370e72cb29e41e2254da955fa4de28b41e8f0ee08d47fb61c0295f8af7ebde4f",
+      "md5": "e46c56a6084a0fa9dfebfaafd7663678"
+    },
+    {
+      "file": "synthetic_gmx_1.7_csv_format_summary.dat",
+      "bytes": 912,
+      "sha256": "b6552b5e2ce29b58ff6b43f50372b4dfaa91d21ae3e49602226c5aae33c905c4",
+      "md5": "2e24962e371b0c519d45023829956ad8"
+    },
+    {
+      "file": "synthetic_gmx_1.7_perframe_icode.csv",
+      "bytes": 457,
+      "sha256": "d004f6a2b10b7bccfffcc878a2179be335a9fe2f4827ceb1edf46f32aadec697",
+      "md5": "527cec50f7a681de83f787fe2717f4f8"
+    }
+  ]
+}

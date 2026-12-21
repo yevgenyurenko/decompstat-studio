@@ -1,0 +1,9 @@
+Generalized Born Decomposition Energies
+
+DELTAS:
+Total Decomposition Contribution (TDC)
+Frame #,Residue,Location,Internal,van der Waals,Electrostatic,Polar Solvation,Non-Polar Solv.,TOTAL
+1,ALA   1,R ALA   1,0.000,-1.250,-2.500,1.100,0.000,-2.650
+Sidechain Decomposition Contribution (SDC)
+Frame #,Residue,Location,Internal,van der Waals,Electrostatic,Polar Solvation,Non-Polar Solv.,TOTAL
+1,ALA   1,R ALA   1,0.000,-1.000,-2.000,0.900,0.000,-2.100

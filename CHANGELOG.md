@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to **DecompStat Studio** are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [0.3.0rc3] — 2026-12-21
+
+### Fixed (Phase 3C Acceptance Remediation — U1–U5)
+- **U1 (Browser-safe default port):** Replaced browser-restricted SIP port `5060` (`ERR_UNSAFE_PORT` in Chromium/Firefox) with loopback port **`5071`** consistently across `cli.py` (`serve` and `stop` defaults), Windows/Linux/macOS launchers, documentation, and tests.
+- **U2 (Multi-viewport tab visibility):** Shortened workspace tab labels and added Shadow-DOM-aware wrapping tab-strip CSS so all 6 tabs—including **6. Provenance & Export**—remain visible and clickable without horizontal clipping across `1280×720`, `1440×900`, and `1920×1080` viewports.
+- **U3 (Native-import metadata layout):** Replaced cramped 3-column metadata rows in Tab 1 with clean 2-column rows, concise non-overlapping labels, explicit placeholders, and contextual help so zero label overlap occurs across desktop viewports.
+- **U4 (Immediate preview visibility):** Added an inline status badge adjacent to **Detect & Preview Native File(s)**, visually framed the preview summary panel, and added automatic scroll-into-view on preview so detection/refusal feedback is immediately noticeable without manual scrolling.
+- **U5 (Terminology & contextual help):** Harmonized **Protocol (`method_id`)** terminology across the sidebar, native import card, Tab 3, Tab 4, and user documentation, and added concise inline explanations of required metadata fields and native-import terms while preserving conservative fail-closed native-import 3D safeguards verbatim.
+
+### Added
+- `SECURITY.md` documenting local loopback security controls, threat model, and vulnerability reporting.
+- `CHANGELOG.md` included in source distributions (`MANIFEST.in`).
+- Automated Playwright regression checks for default-port (`5071`) launch without `--port` overrides and multi-viewport (`1280×720`, `1440×900`, `1920×1080`) layout/overlap/preview invariants.
+
+### Changed
+- Aligned hosted GitHub Actions CI matrix to **Windows, Linux, and macOS × Python 3.11–3.13**.
+- Updated installation instructions in `README.md` and `docs/USER_GUIDE.md` for computational chemists using the browser-safe default port `5071`.
+
+---
+
+## [0.3.0rc2] — 2026-12-20
+
+### Added
+- Direct fail-closed native per-frame importer (`decompstat_studio.core.native_import`) shared between Tab 1 GUI and `decompstat-studio import-native` CLI for:
+  - AMBER `MMPBSA.py` per-frame binding `DELTAS` total per-residue CSV (`idecomp=1/2`, `dec_verbose=0`, `-deo`) with `Location` column.
+  - `gmx_MMPBSA` per-frame binding `DELTAS` `TDC` per-residue CSV (chain IDs, blank chains, insertion codes, quoted multiline titles, non-consecutive trajectory frames).
+- Two-protocol comparison assembly in GUI and CLI without manual CSV concatenation, preserving separate replica identities and defaulting `snapshots_shared_across_methods=false`.
+- Explicit fail-closed refusal for averaged-only `.dat` summaries, pairwise (`idecomp=3/4`), sidechain/backbone (`SDC`/`BDC`), multi-block/mutant files, non-binding runs, ASCII/tabular layouts, and ambiguous residue tokens.
+- Conservative fail-closed 3D colouring disablement for native imports and extended `provenance.json` recording original source file SHA-256 digests and conversion rules.
+
+---
+
+## [0.3.0rc1] — 2026-12-20
+
+### Added
+- Per-launch 256-bit access token authentication (`HttpOnly; SameSite=Strict` session cookie), loopback-only binding, safe port collision detection (exit code `3`), and scoped `decompstat-studio stop`.
+- Clean non-editable wheel and source distribution packaging with bundled `3Dmol-min.js` (`v3.0.0`, BSD-3-Clause, verified SHA-256) and synthetic Thrombin `1PPB` demo.
+- `provenance.json` (`decompstat-studio-provenance-v0.3`) and automated `decompstat-studio verify [--replay]` CLI verification.
+- Fail-closed `StructureMapper` systematic numbering-conflict refusal (M1) and constant placeholder `time_ps` diagnostic policy (M2).
+- Documented local-path loading workflow for datasets exceeding `20 MiB` within bounded categorical RAM, plus `README.md`, `docs/USER_GUIDE.md`, `THIRD_PARTY_NOTICES.md`, `CITATION.cff`, and GitHub Actions CI workflows.
+
+---
+
+## [0.2.2] — 2026-12-19
+
+### Added
+- Initial verified local MVP integrating unmodified `decompstat==1.0.1` (`10.5281/zenodo.23954247`) with `Panel`, `Bokeh`, and locally bundled `3Dmol.js` across 6 scientific workbench tabs, strict run-identity invalidation, live worker cancellation, and non-overwriting bundle exports.

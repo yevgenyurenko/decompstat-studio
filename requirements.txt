@@ -1,0 +1,10 @@
+# Runtime dependencies for DecompStat Studio v0.3.0rc3 (Windows, Linux, macOS; Python 3.11–3.13)
+# decompstat==1.0.1 is distributed via Zenodo (not PyPI) and pinned by exact SHA-256.
+decompstat @ https://zenodo.org/records/23954247/files/decompstat-1.0.1-py3-none-any.whl#sha256=3fcc3899e0190398d8140caf89694ef33acabfea99d23410fc4e89cce33842dd
+panel>=1.5,<2.0
+bokeh>=3.6,<4.0
+numpy>=1.26,<3.0
+pandas>=2.2,<4.0
+scipy>=1.13,<2.0
+PyYAML>=6.0,<7.0
+psutil>=5.9
