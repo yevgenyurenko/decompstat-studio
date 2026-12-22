@@ -588,7 +588,9 @@ def main() -> None:
                 evidence.setdefault("debug_tab2", {})["before_invalidation"] = tab2_before
                 stale_anchor = _tab2_first_row_cell_text(page)
                 assert stale_anchor, "could not read a stale entity anchor from the Tab 2 results table"
-                assert _export_disabled(page) is False, "export must be enabled for a completed run"
+                assert _wait_until(lambda: not _export_disabled(page), timeout_s=UI_WAIT_MS / 1000.0), (
+                    "export must be enabled for a completed run"
+                )
                 _fill_and_commit(page.get_by_label("Random Seed"), "43")
                 assert _wait_until(lambda: _in_viewport_visible(page, "Results invalidated"), timeout_s=UI_WAIT_MS / 1000.0), (
                     "parameter change did not show the invalidation banner"
@@ -613,7 +615,9 @@ def main() -> None:
                 )
                 stale_anchor_demo = _tab2_first_row_cell_text(page)
                 assert stale_anchor_demo, "could not read a stale entity anchor after the fresh run"
-                assert _export_disabled(page) is False, "export was not re-enabled for the fresh completed run"
+                assert _wait_until(lambda: not _export_disabled(page), timeout_s=UI_WAIT_MS / 1000.0), (
+                    "export was not re-enabled for the fresh completed run"
+                )
 
                 # Optional real public reference demonstration through the same UI.
                 ref_data = os.environ.get("STUDIO_E2E_REF_DATA", "").strip()
@@ -882,7 +886,7 @@ def main() -> None:
                 page.get_by_text("Top-3 Jaccard", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 dss002_na_ok = _any_visible(page, "undefined — constant input ranking") and _any_visible(page, "Top-3 Jaccard")
                 dss002_no_display_err = not _any_visible(page, "Result display error")
-                dss002_export_enabled = not _export_disabled(page)
+                dss002_export_enabled = _wait_until(lambda: not _export_disabled(page), timeout_s=UI_WAIT_MS / 1000.0)
                 s20 = ss_dir / "20_dss002_constant_ranking_spearman_na.png"
                 _save_screenshot(page, s20)
                 evidence["screenshots"].append(s20.name)
