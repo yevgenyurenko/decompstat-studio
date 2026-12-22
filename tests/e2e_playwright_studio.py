@@ -63,12 +63,33 @@ def wait_port(port: int, timeout_s: float = 150.0) -> None:
 
 
 def run_analysis(page, timeout_ms: int = 420000) -> None:
-    """Click Run and wait for the *new* run to finish and re-enable the sidebar Run button."""
+    """Click Run and wait for the *new* run to finish, handling both slow runs and fast (<180 ms) runs."""
+    status_loc = page.locator("p", has_text="UI Heartbeat:").first
+    prev_pid = ""
+    try:
+        m = re.search(r"PID:\s*(\d+)", status_loc.inner_text(timeout=3000))
+        if m:
+            prev_pid = m.group(1)
+    except Exception:
+        pass
     run_btn = page.get_by_role("button", name="Run DecompStat Analysis")
     run_btn.click()
-    page.get_by_text("Status: running", exact=False).first.wait_for(timeout=30000)
-    page.get_by_text("Status: completed", exact=False).first.wait_for(timeout=timeout_ms)
-    expect(run_btn).to_be_enabled(timeout=UI_WAIT_MS)
+    saw_running = False
+    deadline = time.perf_counter() + (timeout_ms / 1000.0)
+    while time.perf_counter() < deadline:
+        txt = status_loc.inner_text(timeout=5000)
+        if "Status: running" in txt:
+            saw_running = True
+        if "Status: error" in txt:
+            raise AssertionError(f"Analysis failed unexpectedly: {txt}")
+        if "Status: completed" in txt:
+            m = re.search(r"PID:\s*(\d+)", txt)
+            cur_pid = m.group(1) if m else ""
+            if saw_running or (cur_pid and cur_pid != prev_pid):
+                expect(run_btn).to_be_enabled(timeout=UI_WAIT_MS)
+                return
+        time.sleep(0.1)
+    raise TimeoutError(f"New analysis run did not complete within {timeout_ms} ms (prev_pid={prev_pid!r})")
 
 
 def _any_visible(page, text: str) -> bool:
