@@ -77,7 +77,11 @@ def run_analysis(page, timeout_ms: int = 420000) -> None:
     saw_running = False
     deadline = time.perf_counter() + (timeout_ms / 1000.0)
     while time.perf_counter() < deadline:
-        txt = status_loc.inner_text(timeout=5000)
+        try:
+            txt = status_loc.inner_text(timeout=10000)
+        except Exception:
+            time.sleep(0.15)
+            continue
         if "Status: running" in txt:
             saw_running = True
         if "Status: error" in txt:
