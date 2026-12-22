@@ -1,13 +1,28 @@
-# DecompStat Studio (`v0.3.0rc10` — Public Beta Release Candidate)
+# DecompStat Studio (`v0.3.0rc10` — First Public Beta)
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25544837.svg)](https://doi.org/10.5281/zenodo.25544837)
+[![GitHub Release](https://img.shields.io/badge/Release-v0.3.0rc10%20(Beta)-orange)](https://github.com/yevgenyurenko/decompstat-studio/releases/tag/v0.3.0rc10)
 
 **DecompStat Studio** is a local, offline-capable scientific workbench for statistical auditing, protocol comparison, rank-stability analysis, and uncertainty-aware 3D molecular visualization of MM/PBSA and MM/GBSA per-residue energy decompositions.
 
 All statistical estimators are delegated verbatim to the published, unmodified **`decompstat==1.0.1`** scientific backend ([DOI: 10.5281/zenodo.23954247](https://doi.org/10.5281/zenodo.23954247)).
 
+> ### Download Windows x64 Standalone Installer (No Python, WSL, Admin Rights, or Internet Required)
+>
+> **[Download `DecompStat_Studio_Setup.exe` (v0.3.0rc10, 80.62 MiB)](https://github.com/yevgenyurenko/decompstat-studio/releases/download/v0.3.0rc10/DecompStat_Studio_Setup.exe)** — or browse all release files on the **[v0.3.0rc10 GitHub Release page](https://github.com/yevgenyurenko/decompstat-studio/releases/tag/v0.3.0rc10)** and **[Zenodo Archive (`10.5281/zenodo.25544837`)](https://doi.org/10.5281/zenodo.25544837)**.
+>
+> - **SHA-256:** `85de9e58c0bdc9a4d81436a5b66b6e9de1a1f59d81cf67733bd385641fd62146`
+> - **SmartScreen note:** This pre-release installer is not code-signed with a commercial Authenticode certificate, so Windows Defender SmartScreen may display an "unknown publisher" prompt. Verify the SHA-256 checksum above before running.
+> - **Installed CLI verification:** Run `DecompStat_Studio_CLI.bat verify <bundle_dir> --replay` from the installation folder to verify exported provenance bundles offline.
+
+![DecompStat Studio 3D Uncertainty Viewer](docs/screenshots/decompstat_studio_3d_viewer.png)
+*Synchronized residue decomposition table and locally bundled `3Dmol.js` 3D viewer showing simultaneous energy colour and 95% confidence-interval thickness encoding on Thrombin (`1PPB`).*
+
 > **Relationship to the DecompStat ecosystem**
 > - **`decompstat` (`v1.0.1`, DOI `10.5281/zenodo.23954247`):** Published deterministic Python library and CLI implementing autocorrelation-aware moving-block bootstrap uncertainty, strictly paired protocol comparison, rank stability, and cross-protocol rank agreement.
 > - **`decompstat-mcp` (`v0.1.1`, [GitHub](https://github.com/yevgenyurenko/decompstat-mcp), DOI `10.5281/zenodo.25427271`):** Published Model Context Protocol (MCP) server exposing read-only `decompstat==1.0.1` analysis tools to AI assistants.
-> - **`decompstat-studio` (this package, `v0.3.0rc10`):** Standalone local graphical workbench (`Panel` + `Bokeh` + locally bundled `3Dmol.js`) for direct native AMBER `MMPBSA.py` / `gmx_MMPBSA` per-frame import, interactive exploration, synchronized 3D visualization, and verifiable provenance bundle exports.
+> - **`decompstat-studio` (this package, `v0.3.0rc10`, DOI `10.5281/zenodo.25544837`):** Standalone local graphical workbench (`Panel` + `Bokeh` + locally bundled `3Dmol.js`) for direct native AMBER `MMPBSA.py` / `gmx_MMPBSA` per-frame import, interactive exploration, synchronized 3D visualization, and verifiable provenance bundle exports.
 
 ---
 
@@ -172,4 +187,5 @@ Set `STUDIO_REQUIRE_PUBLIC_REF=1` together with `STUDIO_REF_DICLO_CSV`, `STUDIO_
 ## Citation & License
 
 - **License:** MIT (`LICENSE`). Third-party software notices and exact `3Dmol.js` BSD-3-Clause provenance are in `THIRD_PARTY_NOTICES.md`.
-- **Citation metadata:** `CITATION.cff` (Author: Yevgen Yurenko, ORCID `0009-0003-9252-4791`).
+- **Citation metadata:** `CITATION.cff` (Author: Yevgen Yurenko, ORCID [`0009-0003-9252-4791`](https://orcid.org/0009-0003-9252-4791)).
+- **Zenodo Software Archive (`v0.3.0rc10`):** Version DOI [`10.5281/zenodo.25544837`](https://doi.org/10.5281/zenodo.25544837) | Concept DOI [`10.5281/zenodo.25544836`](https://doi.org/10.5281/zenodo.25544836).
