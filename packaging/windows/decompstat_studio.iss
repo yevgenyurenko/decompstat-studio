@@ -57,3 +57,7 @@ Filename: "{sys}\wscript.exe"; Parameters: """{app}\Launch_DecompStat_Studio.vbs
 
 [UninstallRun]
 Filename: "{app}\python\python.exe"; Parameters: "-m decompstat_studio.cli stop --port 5071"; WorkingDir: "{app}"; Flags: runhidden; RunOnceId: "StopDecompStatStudioBeforeUninstall"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\python"
+Type: dirifempty; Name: "{app}"
