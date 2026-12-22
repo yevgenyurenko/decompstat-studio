@@ -670,30 +670,60 @@ class ComputeJobManager:
     def cancel(self) -> JobState:
         t0 = time.perf_counter()
         pid = self._proc.pid if self._proc is not None else None
-        surviving = 0
+        proc_create_time: float | None = None
+        tracked: list[psutil.Process] = []
         if self._proc is not None and self._proc.is_alive():
             try:
                 p = psutil.Process(self._proc.pid)
+                proc_create_time = p.create_time()
                 children = p.children(recursive=True)
+                tracked = [*children, p]
                 for c in children:
-                    c.terminate()
+                    try:
+                        c.terminate()
+                    except psutil.NoSuchProcess:
+                        pass
                 self._proc.terminate()
                 self._proc.join(timeout=1.5)
                 if self._proc.is_alive():
                     self._proc.kill()
                     self._proc.join(timeout=1.0)
-                for c in children:
-                    if c.is_running():
-                        c.kill()
+                _gone, alive = psutil.wait_procs(tracked, timeout=0.5)
+                for proc_obj in alive:
+                    try:
+                        proc_obj.kill()
+                    except psutil.NoSuchProcess:
+                        pass
+                if alive:
+                    psutil.wait_procs(alive, timeout=1.0)
             except psutil.NoSuchProcess:
                 pass
         self._cleanup_finished(join_timeout_s=1.0)
-        if pid is not None and psutil.pid_exists(pid):
-            try:
-                if psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
-                    surviving = 1
-            except psutil.NoSuchProcess:
-                surviving = 0
+
+        # Verify zero surviving worker/child processes, tolerating brief Windows NT kernel
+        # process-table teardown (bounded 0.5 s) while guarding against PID reuse via create_time.
+        surviving_pids: set[int] = set()
+        deadline = time.perf_counter() + 0.5
+        while True:
+            surviving_pids.clear()
+            for proc_obj in tracked:
+                try:
+                    if proc_obj.is_running() and proc_obj.status() != psutil.STATUS_ZOMBIE:
+                        surviving_pids.add(proc_obj.pid)
+                except psutil.NoSuchProcess:
+                    pass
+            if pid is not None and pid not in surviving_pids and psutil.pid_exists(pid):
+                try:
+                    p_chk = psutil.Process(pid)
+                    same_proc = proc_create_time is None or abs(p_chk.create_time() - proc_create_time) < 1.0
+                    if same_proc and p_chk.status() != psutil.STATUS_ZOMBIE:
+                        surviving_pids.add(pid)
+                except psutil.NoSuchProcess:
+                    pass
+            if not surviving_pids or time.perf_counter() >= deadline:
+                break
+            time.sleep(0.05)
+        surviving = len(surviving_pids)
 
         cancel_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         self.state = JobState(

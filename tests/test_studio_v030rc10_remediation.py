@@ -403,3 +403,35 @@ def test_dss007_backend_sha256_enforced_in_pyproject_and_requirements() -> None:
     )
     assert expected_url in pyproj
     assert expected_url in reqs
+
+
+def test_windows_cancel_reaping_zero_surviving_children() -> None:
+    """Verify repeated mid-run cancellations reap worker processes cleanly with zero surviving children."""
+    import time
+
+    import psutil
+
+    from decompstat_studio.core.compute_manager import ComputeJobManager
+
+    req = AnalysisRequest(
+        data_path=str(DEMO_DIR / "thrombin_1ppb_decomp.csv"),
+        meta_path=str(DEMO_DIR / "thrombin_1ppb_meta.yaml"),
+        system_id="THROMBIN_1PPB_POC",
+        state_id="WT",
+        replica_id="R1",
+        component="total",
+        primary_method="GB2",
+        target_method="GB5",
+        top_k=10,
+        n_boot=12000,
+        seed=42,
+    )
+    mgr = ComputeJobManager()
+    for delay in (0.15, 0.25, 0.35):
+        pid = mgr.start(req)
+        time.sleep(delay)
+        st = mgr.cancel()
+        assert st.status == "cancelled"
+        assert st.surviving_children == 0, st.message
+        assert not psutil.pid_exists(pid)
+
