@@ -34,6 +34,17 @@ def _fill_and_commit(locator, value: str, *, timeout: int = UI_WAIT_MS) -> None:
     expect(locator).to_have_value(value, timeout=timeout)
     expect(locator).not_to_be_focused(timeout=timeout)
 
+
+def _wait_until(predicate, timeout_s: float = 5.0, poll_s: float = 0.05) -> bool:
+    """Poll a read-only predicate until True or bounded timeout expires (no Playwright scroll)."""
+    deadline = time.perf_counter() + timeout_s
+    while True:
+        if predicate():
+            return True
+        if time.perf_counter() >= deadline:
+            return False
+        time.sleep(poll_s)
+
 VIEWPORTS = [
     ("1280x720", {"width": 1280, "height": 720}),
     ("1440x900", {"width": 1440, "height": 900}),
@@ -293,27 +304,33 @@ def main() -> None:
                         and labels_info["any_clipped"] is False
                     )
 
-                    # U4 refusal preview check (no manual scroll by test!)
+                    # U4 refusal preview check (no manual scroll by test; wait strictly for app auto-scroll!)
                     _fill_and_commit(page.get_by_label("Protocol 1 Native File", exact=False), str(avg_fixture))
                     page.get_by_role("button", name="Detect & Preview Native File(s)").click()
                     page.get_by_text("REFUSED [AVERAGED_ONLY]", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                     page.get_by_text("Preview Refused [AVERAGED_ONLY]", exact=False).first.wait_for(timeout=UI_WAIT_MS)
-                    u4_refusal_in_vp = (
-                        _in_viewport_visible(page, "Preview Refused [AVERAGED_ONLY]")
-                        and _in_viewport_visible(page, "Native file refused:")
+                    u4_refusal_in_vp = _wait_until(
+                        lambda p=page: (
+                            _in_viewport_visible(p, "Preview Refused [AVERAGED_ONLY]")
+                            and _in_viewport_visible(p, "Native file refused:")
+                        ),
+                        timeout_s=5.0,
                     )
                     ss_refusal = ss_dir / f"vp_{vp_name}_02_native_preview_refusal.png"
                     page.screenshot(path=str(ss_refusal), timeout=90000, animations="disabled")
                     evidence["screenshots"].append(ss_refusal.name)
 
-                    # U4 positive preview check (no manual scroll by test!)
+                    # U4 positive preview check (no manual scroll by test; wait strictly for app auto-scroll!)
                     _fill_and_commit(page.get_by_label("Protocol 1 Native File", exact=False), str(amber_fixture))
                     page.get_by_role("button", name="Detect & Preview Native File(s)").click()
                     page.get_by_text("Native file(s) validated and ready to convert", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                     page.get_by_text("1 native file(s) validated", exact=False).first.wait_for(timeout=UI_WAIT_MS)
-                    u4_pos_in_vp = (
-                        _in_viewport_visible(page, "1 native file(s) validated")
-                        and _in_viewport_visible(page, "Native file(s) validated and ready to convert")
+                    u4_pos_in_vp = _wait_until(
+                        lambda p=page: (
+                            _in_viewport_visible(p, "1 native file(s) validated")
+                            and _in_viewport_visible(p, "Native file(s) validated and ready to convert")
+                        ),
+                        timeout_s=5.0,
                     )
                     ss_native = ss_dir / f"vp_{vp_name}_03_native_preview_and_labels.png"
                     page.screenshot(path=str(ss_native), timeout=90000, animations="disabled")

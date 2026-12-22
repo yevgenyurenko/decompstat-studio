@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.3.0rc9] — 2026-12-22
+
+### Fixed (Viewport E2E Auto-Scroll Settle — X7)
+- **X7 (Bounded observable wait for application auto-scroll in viewport E2E):** Wrapped both read-only `_in_viewport_visible(...)` assertions in `tests/e2e_phase3d_viewports_and_default_port.py` with a bounded `_wait_until(..., timeout_s=5.0)` helper (zero Playwright scrolling) so genuine application-triggered smooth `scrollIntoView` settles cleanly on macOS `1280×720` while preserving all viewport geometry requirements verbatim.
+
+---
+
 ## [0.3.0rc8] — 2026-12-22
 
 ### Fixed (Complete E2E Fixed-Delay Audit & Non-Stale 3D Synchronization — X6)

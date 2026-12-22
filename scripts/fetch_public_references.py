@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-USER_AGENT = "decompstat-studio-ci/0.3.0rc8 (+https://github.com/yevgenyurenko/decompstat-studio)"
+USER_AGENT = "decompstat-studio-ci/0.3.0rc9 (+https://github.com/yevgenyurenko/decompstat-studio)"
 TRANSIENT_HTTP_CODES = {408, 429, 500, 502, 503, 504}
 
 RECORDS = {
