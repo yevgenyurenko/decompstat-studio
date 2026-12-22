@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --upgrade pip ruff
-      - run: ruff check src tests scripts
+      - run: ruff check src tests scripts setup.py
 
   prefetch-references:
     name: Prefetch & Verify Public Zenodo References
@@ -124,10 +124,13 @@ jobs:
           cd "$WORK"
           "$CLI_W" --version
           "$PY_W" -c "
-          import pathlib, tempfile
+          import json, os, pathlib, tempfile
+          from decompstat_studio import get_source_commit
           from decompstat_studio.core.resources import resolve_demo_files, default_exports_dir, package_assets_dir
           from decompstat_studio.core.compute_manager import AnalysisRequest, run_analysis_sync
           from decompstat_studio.core.exporters import export_reproducible_bundle, verify_exported_bundle
+          exp_sha = os.environ['GITHUB_SHA']
+          assert get_source_commit() == exp_sha, (get_source_commit(), exp_sha)
           csv_p, meta_p, pdb_p = resolve_demo_files()
           assert csv_p.is_file() and meta_p.is_file() and pdb_p.is_file()
           assert (package_assets_dir() / '3Dmol-min.js').is_file()
@@ -136,9 +139,11 @@ jobs:
           req = AnalysisRequest(str(csv_p), str(meta_p), 'THROMBIN_1PPB_POC', 'WT', 'R1', 'total', 'GB2', 'GB5', 10, 200, 42)
           res = run_analysis_sync(req)
           out = export_reproducible_bundle(res, pathlib.Path(tempfile.mkdtemp()), bundle_name='clean_smoke')
-          ok, details = verify_exported_bundle(out['bundle_dir'], data_path=csv_p, meta_path=meta_p)
+          prov = json.loads((pathlib.Path(out['bundle_dir']) / 'provenance.json').read_text(encoding='utf-8'))
+          assert prov['source_commit'] == exp_sha, (prov['source_commit'], exp_sha)
+          ok, details = verify_exported_bundle(out['bundle_dir'], data_path=csv_p, meta_path=meta_p, replay=True)
           assert ok, details
-          print('CLEAN_WHEEL_SMOKE_OK', out['bundle_dir'])
+          print('CLEAN_WHEEL_SMOKE_OK', out['bundle_dir'], prov['source_commit'])
           "
           # Also test clean sdist installation
           python -m venv "$WORK/venv_sdist"
@@ -152,6 +157,12 @@ jobs:
           "$PY_S" -m pip install --upgrade pip
           "$PY_S" -m pip install "$GITHUB_WORKSPACE/$SDIST"
           "$CLI_S" --version
+          "$PY_S" -c "
+          import os
+          from decompstat_studio import get_source_commit
+          assert get_source_commit() == os.environ['GITHUB_SHA'], (get_source_commit(), os.environ['GITHUB_SHA'])
+          print('CLEAN_SDIST_COMMIT_OK', get_source_commit())
+          "
 
   e2e-linux:
     name: Linux Browser E2E (Playwright Chromium)

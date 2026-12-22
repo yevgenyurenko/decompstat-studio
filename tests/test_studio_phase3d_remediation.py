@@ -100,12 +100,13 @@ def test_u2_u3_u4_u5_studio_ui_structure_and_terminology() -> None:
 
 
 def test_release_metadata_consistency_and_ci_matrix() -> None:
-    """Verify consistent v0.3.0rc9 version, canonical ORCID, required release docs, and CI matrix."""
-    assert __version__ == "0.3.0rc9"
+    """Verify consistent v0.3.0rc10 version, canonical ORCID, required release docs, backend SHA-256, and CI matrix."""
+    assert __version__ == "0.3.0rc10"
 
     pyproj = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     m_ver = re.search(r'^version\s*=\s*"([^"]+)"', pyproj, re.MULTILINE)
     assert m_ver and m_ver.group(1) == __version__
+    assert "#sha256=3fcc3899e0190398d8140caf89694ef33acabfea99d23410fc4e89cce33842dd" in pyproj
 
     cff = yaml.safe_load((REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8"))
     assert cff["version"] == __version__

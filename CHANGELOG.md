@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.3.0rc10] — 2026-12-22
+
+### Fixed (Consolidated Pre-Release Audit Remediation — DSS-001 through DSS-007 & X8)
+- **DSS-001 (No cross-chain fallback in `StructureMapper`):** Explicitly chain-qualified identifiers (`B:GLY:11`, `R:B:GLY:11`, `R:B:GLY:2:A`, `A:ARG:44`, `H:TYR60A`, and explicit blank-chain `_:ARG:44` / `R::SER:3`) now match strictly within their declared chain and never fall back to another chain when absent; added 5-part `ROLE:CHAIN:RESNAME:RESSEQ:ICODE` and blank-chain `ROLE::RESNAME:RESSEQ` parsing; updated obsolete cross-chain test expectations and added unit + browser regression checks.
+- **DSS-002 (Undefined Spearman statistics on constant rankings):** Handled backend-returned `None` `spearman_rho` / `spearman_pvalue` cleanly in Tab 4 KPI markdown (`N/A — undefined, constant input ranking`), rank-agreement scatter title, and `verify_exported_bundle(..., replay=True)` without substituting `0.0` or leaving a partially populated UI with an enabled export button; preserved valid Jaccard statistics, plots, and exports.
+- **DSS-003 (Pre-initialization WebGL fault-injection E2E test):** Installed the deterministic `$3Dmol.createViewer` failure stub via `context.add_init_script(...)` prior to `page.goto(...)` so Tab 5's `Mol3DViewer` triggers the real initialization error path (`webgl-createViewer`) alongside the normal WebGL positive control.
+- **DSS-004 (Verifiable release commit provenance in wheel/sdist/source archive):** Added `src/decompstat_studio/_build_info.py` with `.gitattributes` `export-subst` and `setup.py` `build_py`/`sdist` hooks so installed wheels, sdists, and frozen `git archive` snapshots embed and export the exact 40-character source commit SHA (or `<sha>+dirty` for uncommitted builds) without mutating the source tree or fabricating hashes.
+- **DSS-005 (Schema documentation alignment):** Updated `docs/USER_GUIDE.md` to match `decompstat.schema` exactly (`REQUIRED_COLUMNS`, `OPTIONAL_COLUMNS` including optional `time_ps` omitted by native imports, and allowed metadata fields without unsupported top-level `dataset_id`).
+- **DSS-006 (Fail-closed temporal completeness validation):** Stopped silently discarding missing/blank or non-numeric entries in populated `frame_id`/`time_ps` columns during `analysed_temporal_order_violations` and load-time diagnostics, while preserving omitted `time_ps`, valid non-consecutive strictly increasing `frame_id`, and complete constant placeholder `time_ps` with strictly monotonic `frame_id`.
+- **DSS-007 (Backend SHA-256 integrity across installation routes):** Added `#sha256=3fcc3899e0190398d8140caf89694ef33acabfea99d23410fc4e89cce33842dd` to the `decompstat==1.0.1` Zenodo wheel dependency in `pyproject.toml`, matching `requirements.txt`.
+- **X8 (Observable native-preview synchronization in Playwright E2E):** Added explicit `wait_for(timeout=UI_WAIT_MS)` waits for `-deo`, `amber_mmpbsa`, and `SUPPORTED` in `tests/e2e_playwright_studio.py` so preview-body checks never race with alert rendering.
+
+---
+
 ## [0.3.0rc9] — 2026-12-22
 
 ### Fixed (Viewport E2E Auto-Scroll Settle — X7)

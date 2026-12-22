@@ -231,9 +231,11 @@ def test_p0_2_blank_chain_uses_underscore_key() -> None:
     pdb_res = parse_pdb_ca_residues("\n".join(pdb_lines))
     assert [r.chain for r in pdb_res] == ["_", "_"]
     assert [r.key for r in pdb_res] == ["_:44", "_:45"]
-    ms = map_entities_to_pdb(["A:ARG:44", "GLY45"], pdb_res)
-    # Chain 'A' is not present -> unique (resseq, icode) candidate with matching residue type
-    assert ms.entity_to_pdb_key == {"A:ARG:44": "_:44", "GLY45": "_:45"}
+    ms = map_entities_to_pdb(["_:ARG:44", "GLY45", "A:ARG:44"], pdb_res)
+    # Explicit blank-chain '_:ARG:44' and chainless 'GLY45' map to blank-chain PDB keys;
+    # explicit chain 'A:ARG:44' must NOT cross-map to blank-chain '_:44' (DSS-001).
+    assert ms.entity_to_pdb_key == {"_:ARG:44": "_:44", "GLY45": "_:45"}
+    assert ms.unmatched_entities == ["A:ARG:44"]
     assert all(k.startswith("_:") for k in ms.entity_to_pdb_key.values())
 
 

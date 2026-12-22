@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use DecompStat Studio in published research, please cite this software alongside the underlying DecompStat statistical backend and manuscript."
 title: "DecompStat Studio: Interactive Local Scientific GUI for DecompStat Statistical Auditing and 3D Uncertainty Visualization"
 type: software
-version: "0.3.0rc9"
+version: "0.3.0rc10"
 license: MIT
 repository-code: "https://github.com/yevgenyurenko/decompstat-studio"
 authors:

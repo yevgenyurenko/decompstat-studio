@@ -295,9 +295,15 @@ def make_rank_agreement_scatter(
 
     rho = ra_dict.get("spearman_rho") if ra_dict else None
     jac = ra_dict.get("top_k_jaccard") if ra_dict else None
+    rho_valid = rho is not None and np.isfinite(float(rho))
+    jac_valid = jac is not None and np.isfinite(float(jac))
     subtitle = ""
-    if rho is not None and jac is not None:
+    if rho_valid and jac_valid:
         subtitle = f" | Spearman ρ = {float(rho):.3f}, Top-k Jaccard = {float(jac):.3f}"
+    elif jac_valid:
+        subtitle = f" | Spearman ρ = N/A (constant ranking), Top-k Jaccard = {float(jac):.3f}"
+    elif rho_valid:
+        subtitle = f" | Spearman ρ = {float(rho):.3f}"
 
     p = figure(
         title=f"Cross-Protocol Energy Agreement: {method_a} vs {method_b}{subtitle}",

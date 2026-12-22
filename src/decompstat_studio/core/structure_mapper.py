@@ -288,44 +288,50 @@ def parse_entity_token(entity_id: str) -> tuple[str | None, str | None, int | No
     """Parse common DecompStat/MMPBSA entity formats into (chain, resname, resseq, icode).
 
     Supported examples:
-    - 'H:TYR60A' -> ('H', 'TYR', 60, 'A')
-    - 'R:TYR:385' -> ('R', 'TYR', 385, '')
+    - 'R:B:GLY:2:A' -> ('B', 'GLY', 2, 'A') (role + chain + resname + resseq + icode)
+    - 'R::SER:3' -> ('_', 'SER', 3, '') (role + explicit blank chain)
     - 'R:A:ARG:44' -> ('A', 'ARG', 44, '') (role + chain form used by public RC data)
-    - 'A:ARG:120' -> ('A', 'ARG', 120, '')
+    - 'A:ARG:120' / 'B:GLY:11' / '_:ARG:44' -> ('A'/'B'/'_', 'ARG'/'GLY', 120/11/44, '')
+    - 'H:TYR60A' -> ('H', 'TYR', 60, 'A')
     - 'H:60A' -> ('H', None, 60, 'A')
-    - 'TYR60A' / 'TYR_385' / 'ARG 120' -> (None, 'TYR', 60, 'A')
-    - '385' -> (None, None, 385, '')
+    - 'TYR60A' / 'TYR_385' / 'ARG 120' -> (None, 'TYR', 60, 'A') (chainless)
+    - '385' -> (None, None, 385, '') (chainless)
     """
     s = str(entity_id).strip()
     if not s:
         return None, None, None, ""
 
-    # Format: ROLE:CHAIN:RESNAME:RESSEQ[ICODE] (e.g. R:A:ARG:44 in public reference data)
-    m = re.match(r"^[A-Za-z0-9_]+:([A-Za-z0-9_]+):([A-Za-z]{2,4}):(-?\d+)([A-Za-z]?)$", s)
+    # Format: ROLE:CHAIN:RESNAME:RESSEQ:ICODE (e.g. R:B:GLY:2:A, R::SER:3:A in gmx_MMPBSA)
+    m = re.match(r"^[A-Za-z0-9_]+:([A-Za-z0-9_]*):([A-Za-z][A-Za-z0-9]{1,3}):(-?\d+):([A-Za-z]?)$", s)
+    if m:
+        return (m.group(1) or "_"), m.group(2).upper(), int(m.group(3)), m.group(4)
+
+    # Format: ROLE:CHAIN:RESNAME:RESSEQ[ICODE] (e.g. R:A:ARG:44, R::SER:3, L:B:LIG:584)
+    m = re.match(r"^[A-Za-z0-9_]+:([A-Za-z0-9_]*):([A-Za-z][A-Za-z0-9]{1,3}):(-?\d+)([A-Za-z]?)$", s)
+    if m:
+        return (m.group(1) or "_"), m.group(2).upper(), int(m.group(3)), m.group(4)
+
+    # Format: CHAIN:RESNAME:RESSEQ[ICODE] (e.g. A:ARG:120A, B:GLY:11, _:ARG:44)
+    m = re.match(r"^([A-Za-z0-9_]+):([A-Za-z][A-Za-z0-9]{1,3}):(-?\d+)([A-Za-z]?)$", s)
     if m:
         return m.group(1), m.group(2).upper(), int(m.group(3)), m.group(4)
 
-    # Format: CHAIN:RESNAME:RESSEQ[ICODE] (e.g. R:TYR:385, A:ARG:120A)
-    m = re.match(r"^([A-Za-z0-9_]+):([A-Za-z]{2,4}):(-?\d+)([A-Za-z]?)$", s)
-    if m:
-        return m.group(1), m.group(2).upper(), int(m.group(3)), m.group(4)
-
-    # Format: CHAIN:RESNAME+RESSEQ[ICODE] (e.g. H:TYR60A, L:ASP1A)
+    # Format: CHAIN:RESNAME+RESSEQ[ICODE] (e.g. H:TYR60A, L:ASP1A, _:ASP189)
     m = re.match(r"^([A-Za-z0-9_]+):([A-Za-z]{2,4})[\s_-]?(-?\d+)([A-Za-z]?)$", s)
     if m:
         return m.group(1), m.group(2).upper(), int(m.group(3)), m.group(4)
 
-    # Format: CHAIN:RESSEQ[ICODE] (e.g. H:60A)
+    # Format: CHAIN:RESSEQ[ICODE] (e.g. H:60A, _:44)
     m = re.match(r"^([A-Za-z0-9_]+):(-?\d+)([A-Za-z]?)$", s)
     if m:
         return m.group(1), None, int(m.group(2)), m.group(3)
 
-    # Format: RESNAME+RESSEQ[ICODE] (e.g. TYR385, TYR_385, TYR 60A)
+    # Format: RESNAME+RESSEQ[ICODE] (chainless: e.g. TYR385, TYR_385, TYR 60A)
     m = re.match(r"^([A-Za-z]{2,4})[\s_-]?(-?\d+)([A-Za-z]?)$", s)
     if m:
         return None, m.group(1).upper(), int(m.group(2)), m.group(3)
 
-    # Bare integer with optional insertion code (e.g. 385, 60A)
+    # Bare integer with optional insertion code (chainless: e.g. 385, 60A)
     m = re.match(r"^(-?\d+)([A-Za-z]?)$", s)
     if m:
         return None, None, int(m.group(1)), m.group(2)
@@ -345,12 +351,16 @@ def _candidate_rows(
 ) -> tuple[PDBResidue | None, str, str]:
     """Resolve one parsed identifier to at most one PDB residue.
 
-    Returns ``(residue | None, classification, detail_status)``.  Ambiguity and
-    residue-type conflicts are returned explicitly (never silently mapped).
+    Returns ``(residue | None, classification, detail_status)``.  Ambiguity,
+    residue-type conflicts, and missing explicit chains are returned explicitly
+    (never silently mapped across chains).
     """
-    # 1. Chain is present in the structure -> exact (chain, resseq, icode) position.
-    if ch and (ch, target_num, ic) in by_exact:
-        cand = by_exact[(ch, target_num, ic)]
+    # 1. Explicit chain specified (including explicit blank chain '_'):
+    #    match strictly within that chain and NEVER fall back to another chain (DSS-001).
+    if ch is not None:
+        cand = by_exact.get((ch, target_num, ic))
+        if cand is None:
+            return None, CLASS_UNMATCHED, f"UNMATCHED_chain_position_absent({ch}:{target_num}{ic})"
         rel = resname_relation(resn, cand.resname)
         if rel == CLASS_MISMATCH:
             return None, CLASS_MISMATCH, f"MISMATCH_resname_conflict({resn}!={cand.resname})"
@@ -523,8 +533,11 @@ def map_entities_to_pdb(
         if num is None:
             continue
         target_num = num + offset
-        resolved_ch = ch if (ch and (ch, target_num, ic) in by_exact) else ""
-        if not resolved_ch:
+        resolved_ch = ""
+        if ch is not None:
+            if (ch, target_num, ic) in by_exact:
+                resolved_ch = ch
+        else:
             cands_here = by_num.get((target_num, ic), [])
             if pref:
                 pc = [c for c in cands_here if c.chain == pref]

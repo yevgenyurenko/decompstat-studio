@@ -1,9 +1,10 @@
-"""DecompStat Studio v0.3.0rc9 — Polished Panel FastListTemplate Scientific Workbench."""
+"""DecompStat Studio v0.3.0rc10 — Polished Panel FastListTemplate Scientific Workbench."""
 from __future__ import annotations
 
 import pathlib
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import panel as pn
 import psutil
@@ -940,7 +941,6 @@ def create_studio_app(
         state["result_meta_sha256"] = str(req.get("meta_sha256", ""))
         unit = req.get("energy_unit", "kcal/mol")
         _set_stale_alerts("", visible=False)
-        export_btn.disabled = False
 
         # Update warnings panel
         warns = res.get("warnings", [])
@@ -1005,10 +1005,19 @@ def create_studio_app(
             pval = ra.get("spearman_pvalue")
             jac = ra.get("top_k_jaccard")
             n_com = ra.get("n_common_entities", len(scatter_df))
+            rho_valid = rho is not None and np.isfinite(float(rho))
+            pval_valid = pval is not None and np.isfinite(float(pval))
+            jac_valid = jac is not None and np.isfinite(float(jac))
+            if rho_valid:
+                pval_txt = f"p = {float(pval):.3e}, descriptive" if pval_valid else "p = N/A"
+                spearman_txt = f"Spearman ρ = **`{float(rho):.4f}`** *({pval_txt})*"
+            else:
+                spearman_txt = "Spearman ρ = **`N/A`** *(undefined — constant input ranking; p = N/A)*"
+            jac_txt = f"**`{float(jac):.4f}`**" if jac_valid else "**`N/A`**"
             ra_kpi_md.object = (
                 f"**Cross-Protocol Rank Agreement (`{req['primary_method']}` vs `{req['target_method']}`):** "
-                f"Spearman ρ = **`{float(rho):.4f}`** *(p = {float(pval):.3e}, descriptive)* | "
-                f"Top-{req['top_k']} Jaccard = **`{float(jac):.4f}`** | Common Entities = **`{n_com}`**"
+                f"{spearman_txt} | "
+                f"Top-{req['top_k']} Jaccard = {jac_txt} | Common Entities = **`{n_com}`**"
             )
             ra_scatter_pane.object = make_rank_agreement_scatter(scatter_df, req["primary_method"], req["target_method"], ra, energy_unit=unit)
         else:
@@ -1036,6 +1045,7 @@ def create_studio_app(
             f"- **Bootstrap:** `n_boot={req['n_boot']}`, `top_k={req['top_k']}`, `seed={req['seed']}`"
             + nat_lines
         )
+        export_btn.disabled = False
         _update_mem_badge()
 
     def _load_files(data_p: str, meta_p: str, pdb_p: str = "") -> None:
@@ -1443,6 +1453,7 @@ def create_studio_app(
                     import traceback
 
                     traceback.print_exc()
+                    export_btn.disabled = True
                     data_banner.alert_type = "danger"
                     data_banner.object = f"**Result display error:** `{type(exc).__name__}: {exc}`"
             else:

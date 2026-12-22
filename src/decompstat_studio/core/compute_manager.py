@@ -70,34 +70,48 @@ def _coverage_warning_for_rank_agreement(df_slice: pd.DataFrame, sel_a: dict[str
     return out_warnings
 
 
+def _missing_temporal_mask(series: pd.Series) -> np.ndarray:
+    """Return boolean mask of missing/blank entries in a temporal column (DSS-006)."""
+    if pd.api.types.is_numeric_dtype(series):
+        return series.isna().to_numpy(dtype=bool)
+    return (series.isna() | (series.astype(str).str.strip() == "")).to_numpy(dtype=bool)
+
+
 def _detect_constant_placeholder_time_ps(
     gdf: pd.DataFrame,
     sample_order: dict[str, int],
 ) -> float | None:
-    """Return the constant placeholder value if ``time_ps`` is a single constant across the group
-    AND ``frame_id`` is present and strictly monotonic along the analysed sample order for every entity.
+    """Return the constant placeholder value if ``time_ps`` is a complete, finite single constant
+    across the group AND ``frame_id`` is complete, finite, and strictly monotonic along the
+    analysed sample order for every entity.
 
-    Phase 3A (audit M2): constant placeholder ``time_ps`` (e.g. ``0.0``) is ignored only when
-    ``frame_id`` provides a complete, strictly monotonic chronology. Partial duplicates,
+    Phase 3A (audit M2) + DSS-006: constant placeholder ``time_ps`` (e.g. ``0.0``) is ignored
+    only when every row carries that same finite constant AND ``frame_id`` provides a complete,
+    strictly monotonic chronology. Partial missing/non-numeric values, partial duplicates,
     non-monotonic ``time_ps``, or missing/invalid ``frame_id`` remain strictly rejected.
     """
     if "time_ps" not in gdf.columns or "frame_id" not in gdf.columns:
         return None
-    t_vals = pd.to_numeric(gdf["time_ps"], errors="coerce")
-    t_valid = t_vals.dropna().to_numpy(dtype="float64")
-    if t_valid.size < 2:
+    t_miss = _missing_temporal_mask(gdf["time_ps"])
+    if t_miss.any():
         return None
-    uniq_t = np.unique(t_valid)
+    t_vals = pd.to_numeric(gdf["time_ps"], errors="coerce").to_numpy(dtype="float64")
+    if t_vals.size < 2 or not np.isfinite(t_vals).all():
+        return None
+    uniq_t = np.unique(t_vals)
     if uniq_t.size != 1:
         return None
 
-    f_vals = pd.to_numeric(gdf["frame_id"], errors="coerce")
-    if f_vals.isna().any():
+    f_miss = _missing_temporal_mask(gdf["frame_id"])
+    if f_miss.any():
+        return None
+    f_vals = pd.to_numeric(gdf["frame_id"], errors="coerce").to_numpy(dtype="float64")
+    if not np.isfinite(f_vals).all():
         return None
 
     work = gdf[["res_1", "res_2", "sample_id"]].copy()
     work["_order"] = work["sample_id"].astype(str).map(sample_order)
-    work["_f"] = f_vals.to_numpy(dtype="float64")
+    work["_f"] = f_vals
     has_any_series = False
     for _key, idx in work.groupby(["res_1", "res_2"], sort=True, observed=True).groups.items():
         arr = work.loc[idx].sort_values("_order", kind="mergesort")["_f"].to_numpy(dtype="float64")
@@ -113,7 +127,8 @@ def analysed_temporal_order_violations(
     gdf: pd.DataFrame,
     sample_order: dict[str, int],
 ) -> tuple[list[str], int, dict[str, list[str]]]:
-    """Validate temporal monotonicity along the *analysed* canonical sample order (audit R1 + Phase 3A M2).
+    """Validate temporal completeness and monotonicity along the *analysed* canonical sample order
+    (audit R1 + Phase 3A M2 + DSS-006).
 
     ``decompstat==1.0.1`` orders every per-entity series by the first appearance of
     ``sample_id`` in the selected group.  In a frame-major file a single scrambled entity
@@ -121,25 +136,32 @@ def analysed_temporal_order_violations(
     moving-block bootstrap CIs.  The loader's file-row check cannot see this, so this
     function inspects the exact series the analysis is about to use.
 
-    Temporal-order policy (Phase 3A M2):
-    * ``frame_id`` (when present) must be strictly monotonic increasing with no duplicates.
-    * ``time_ps`` (when present) must also be strictly monotonic increasing with no duplicates,
-      **except** when ``time_ps`` is a single constant placeholder value across the entire
-      analysed group AND ``frame_id`` is complete and strictly monotonic for every entity.
-    * Any non-monotonic step, partial duplicate, or constant ``time_ps`` without a valid
-      monotonic ``frame_id`` is strictly refused.
+    Temporal-order policy (Phase 3A M2 + DSS-006):
+    * Optional temporal columns (``frame_id``, ``time_ps``) that are omitted or entirely blank
+      across the analysed group (e.g., native imports omitting ``time_ps``) are permitted.
+    * Whenever ``frame_id`` is populated in the analysed group, every row must be a finite
+      number and each entity series must be strictly monotonically increasing with no duplicates
+      (non-consecutive increasing indices, such as gmx_MMPBSA stride frames, are valid).
+    * Whenever ``time_ps`` is populated in the analysed group, every row must be a finite number
+      and each entity series must be strictly monotonically increasing with no duplicates,
+      **except** when ``time_ps`` is a complete single finite constant placeholder across the
+      entire analysed group AND ``frame_id`` is complete and strictly monotonic for every entity.
+    * Missing, blank, non-numeric, non-finite, duplicate, or non-monotonic entries in any
+      populated temporal column are never silently discarded and cause the run to fail closed.
 
     Returns ``(affected_labels, total_entities, problems_by_label)``.
     """
     if gdf.empty or "sample_id" not in gdf.columns:
         return [], 0, {}
     ignore_placeholder_time = _detect_constant_placeholder_time_ps(gdf, sample_order) is not None
-    temporal_cols: dict[str, pd.Series] = {}
+    temporal_cols: dict[str, tuple[pd.Series, pd.Series]] = {}
     for tcol in ("frame_id", "time_ps"):
         if tcol == "time_ps" and ignore_placeholder_time:
             continue
         if tcol in gdf.columns:
-            temporal_cols[tcol] = pd.to_numeric(gdf[tcol], errors="coerce")
+            raw_col = gdf[tcol]
+            if not _missing_temporal_mask(raw_col).all():
+                temporal_cols[tcol] = (raw_col, pd.to_numeric(raw_col, errors="coerce"))
     work = gdf[["res_1", "res_2", "sample_id"]].copy()
     work["_order"] = work["sample_id"].astype(str).map(sample_order)
     affected: list[str] = []
@@ -149,18 +171,25 @@ def analysed_temporal_order_violations(
         total += 1
         order = work.loc[idx].sort_values("_order", kind="mergesort").index
         problems: list[str] = []
-        for tcol, values in temporal_cols.items():
-            arr = values.loc[order].to_numpy(dtype="float64")
-            arr = arr[~np.isnan(arr)]
-            if arr.size < 2:
-                continue
-            diffs = np.diff(arr)
-            n_non_mono = int((diffs < 0).sum())
-            n_dup = int((diffs == 0).sum())
-            if n_non_mono:
-                problems.append(f"{tcol}: {n_non_mono} non-monotonic step(s)")
-            if n_dup:
-                problems.append(f"{tcol}: {n_dup} duplicate value(s)")
+        for tcol, (raw_col, num_col) in temporal_cols.items():
+            s_raw = raw_col.loc[order]
+            s_num = num_col.loc[order].to_numpy(dtype="float64")
+            miss_mask = _missing_temporal_mask(s_raw)
+            n_missing = int(miss_mask.sum())
+            n_non_numeric = int(((~miss_mask) & (~np.isfinite(s_num))).sum())
+            if n_missing:
+                problems.append(f"{tcol}: {n_missing} missing value(s)")
+            if n_non_numeric:
+                problems.append(f"{tcol}: {n_non_numeric} non-numeric/non-finite value(s)")
+            arr = s_num[np.isfinite(s_num)]
+            if arr.size >= 2:
+                diffs = np.diff(arr)
+                n_non_mono = int((diffs < 0).sum())
+                n_dup = int((diffs == 0).sum())
+                if n_non_mono:
+                    problems.append(f"{tcol}: {n_non_mono} non-monotonic step(s)")
+                if n_dup:
+                    problems.append(f"{tcol}: {n_dup} duplicate value(s)")
         if problems:
             label = f"{r1} :: {r2}"
             affected.append(label)

@@ -9,3 +9,6 @@ src/decompstat_studio/assets/** binary
 src/decompstat_studio/demo_data/** binary
 examples/** binary
 tests/fixtures/** binary
+
+# Stamp exact 40-char commit SHA into frozen git-archive source snapshots (DSS-004)
+src/decompstat_studio/_build_info.py export-subst

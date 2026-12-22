@@ -63,11 +63,12 @@ def wait_port(port: int, timeout_s: float = 150.0) -> None:
 
 
 def run_analysis(page, timeout_ms: int = 420000) -> None:
-    """Click Run and wait for the *new* run to finish (avoid matching a stale completed status)."""
-    page.get_by_role("button", name="Run DecompStat Analysis").click()
+    """Click Run and wait for the *new* run to finish and re-enable the sidebar Run button."""
+    run_btn = page.get_by_role("button", name="Run DecompStat Analysis")
+    run_btn.click()
     page.get_by_text("Status: running", exact=False).first.wait_for(timeout=30000)
     page.get_by_text("Status: completed", exact=False).first.wait_for(timeout=timeout_ms)
-    page.wait_for_timeout(700)
+    expect(run_btn).to_be_enabled(timeout=UI_WAIT_MS)
 
 
 def _any_visible(page, text: str) -> bool:
@@ -388,8 +389,8 @@ def main() -> None:
                 # Clear intentional unauthenticated 403 console entry before authenticated session check
                 console_errors.clear()
                 # Now authenticate with the per-launch token (sets HttpOnly SameSite=Strict cookie)
-                page.goto(auth_url, wait_until="networkidle", timeout=45000)
-                page.get_by_text("Validated with", exact=False).first.wait_for(timeout=30000)
+                page.goto(auth_url, wait_until="networkidle", timeout=90000)
+                page.get_by_text("Validated with", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 page.wait_for_timeout(800)
                 load_s = round(time.perf_counter() - t0, 3)
 
@@ -405,7 +406,10 @@ def main() -> None:
 
                 # Tab 2: Decomposition & Uncertainty
                 page.get_by_text("2. Uncertainty", exact=False).first.click()
-                page.wait_for_timeout(700)
+                page.get_by_text("Residue Energy Decomposition", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                assert _wait_until(lambda: _tab2_rows(page) > 0, timeout_s=UI_WAIT_MS / 1000.0), (
+                    "Tab 2 uncertainty table did not populate after completed run"
+                )
                 tab2_text = page.locator("body").inner_text()
                 evidence["presentation_audit"]["tab2_raw_latex_absent"] = ("$g$" not in tab2_text and "$N_{\\text{eff}}$" not in tab2_text)
                 s2 = ss_dir / "02_studio_uncertainty_convergence.png"
@@ -414,14 +418,14 @@ def main() -> None:
 
                 # Tab 3: Paired Comparison
                 page.get_by_text("3. Paired Diff", exact=False).first.click()
-                page.wait_for_timeout(700)
+                page.get_by_text("Paired comparison", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 s3 = ss_dir / "03_studio_paired_comparison.png"
                 _save_screenshot(page, s3)
                 evidence["screenshots"].append(s3.name)
 
                 # Tab 4: Rank Stability & Agreement
                 page.get_by_text("4. Rank Stability", exact=False).first.click()
-                page.wait_for_timeout(700)
+                page.get_by_text("Spearman ρ", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 tab4_text = page.locator("body").inner_text()
                 evidence["presentation_audit"]["tab4_raw_latex_absent"] = (
                     "$\\rho$" not in tab4_text and _any_visible(page, "Spearman ρ")
@@ -506,11 +510,13 @@ def main() -> None:
                         try:
                             page.wait_for_function(
                                 "(k) => window.__decompstat_mol3d.getSelectedKey() === k "
-                                "&& window.__decompstat_mol3d.getSelectionSource() === 'viewer' "
-                                "&& Array.from(document.querySelectorAll('p')).some("
-                                "  (e) => e.innerText.includes('Active Selection') && e.innerText.includes(k))",
+                                "&& window.__decompstat_mol3d.getSelectionSource() === 'viewer'",
                                 arg=target_key,
-                                timeout=8000,
+                                timeout=12000,
+                            )
+                            _wait_until(
+                                lambda k=target_key: k in page.locator("p", has_text="Active Selection:").first.inner_text(),
+                                timeout_s=15.0,
                             )
                         except Exception:
                             pass
@@ -575,17 +581,16 @@ def main() -> None:
                 # and masked the Phase 2C stale-result defect in the previous E2E suite.
                 # --------------------------------------------------------------------------------
                 page.get_by_text("2. Uncertainty", exact=False).first.click()
-                page.wait_for_timeout(700)
+                assert _wait_until(lambda: _tab2_rows(page) > 0, timeout_s=UI_WAIT_MS / 1000.0), (
+                    f"expected visible result rows before parameter-change invalidation: {_tab2_state(page)}"
+                )
                 tab2_before = _tab2_state(page)
                 evidence.setdefault("debug_tab2", {})["before_invalidation"] = tab2_before
-                assert _tab2_rows(page) > 0, f"expected visible result rows before parameter-change invalidation: {tab2_before}"
                 stale_anchor = _tab2_first_row_cell_text(page)
                 assert stale_anchor, "could not read a stale entity anchor from the Tab 2 results table"
                 assert _export_disabled(page) is False, "export must be enabled for a completed run"
-                seed_input = page.get_by_label("Random Seed")
-                seed_input.fill("43")
-                seed_input.press("Enter")  # Panel IntInput commits on change/blur, not on input
-                assert _wait_until(lambda: _in_viewport_visible(page, "Results invalidated"), timeout_s=12.0), (
+                _fill_and_commit(page.get_by_label("Random Seed"), "43")
+                assert _wait_until(lambda: _in_viewport_visible(page, "Results invalidated"), timeout_s=UI_WAIT_MS / 1000.0), (
                     "parameter change did not show the invalidation banner"
                 )
                 b1_param = _assert_stale_state_stable(page, stale_anchor, label="parameter_change")
@@ -597,11 +602,9 @@ def main() -> None:
                 evidence["b1_parameter_change_stale"] = b1_param
 
                 # Re-run to a completed state (still without any cancel) for the dataset-switch check.
-                n_boot_input = page.get_by_label("Bootstrap Replicates (n_boot)")
-                n_boot_input.fill("400")
-                n_boot_input.press("Enter")
+                _fill_and_commit(page.get_by_label("Bootstrap Replicates (n_boot)"), "400")
                 run_analysis(page)
-                assert _wait_until(lambda: not _in_viewport_visible(page, "Results invalidated"), timeout_s=10.0), (
+                assert _wait_until(lambda: not _in_viewport_visible(page, "Results invalidated"), timeout_s=UI_WAIT_MS / 1000.0), (
                     "a fresh completed run did not clear the invalidation banner"
                 )
                 page.get_by_text("2. Uncertainty", exact=False).first.click()
@@ -632,8 +635,7 @@ def main() -> None:
                     # results permanently. The previous run was COMPLETED (no cancel immediately
                     # before this check): the Phase 2C suite cancelled just before it and masked the bug.
                     page.get_by_text("2. Uncertainty", exact=False).first.click()
-                    page.wait_for_timeout(600)
-                    assert _wait_until(lambda: _in_viewport_visible(page, "Results invalidated"), timeout_s=12.0), (
+                    assert _wait_until(lambda: _in_viewport_visible(page, "Results invalidated"), timeout_s=UI_WAIT_MS / 1000.0), (
                         "dataset switch did not show the invalidation banner"
                     )
                     b1_switch = _assert_stale_state_stable(page, stale_anchor_demo, label="dataset_switch")
@@ -670,7 +672,7 @@ def main() -> None:
                     evidence["screenshots"].append(s7.name)
 
                     page.get_by_text("3. Paired Diff", exact=False).first.click()
-                    page.wait_for_timeout(600)
+                    page.get_by_text("Paired comparison", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                     s8 = ss_dir / "08_public_reference_paired_comparison.png"
                     _save_screenshot(page, s8)
                     evidence["screenshots"].append(s8.name)
@@ -715,8 +717,10 @@ def main() -> None:
                     evidence["screenshots"].append(s10.name)
                     evidence["public_reference"] = ref_info
 
-                # P0-2 / audit F-16: blank-chain PDB (ambpdb/cpptraj style) must still colour all
-                # 48 mapped demo residues and resolve every mapped key to 3Dmol atoms.
+                # P0-2 / audit F-16 + DSS-001: blank-chain PDB (ambpdb/cpptraj style) must colour all
+                # 48 mapped demo residues when identifiers use matching blank-chain (_:) prefixes,
+                # while explicit foreign chains (B:GLY:11 / R:B:GLY:11 on a chain-A PDB) must NEVER
+                # cross-map or colour chain A.
                 demo_dir = pathlib.Path(__file__).resolve().parents[1] / "examples" / "thrombin_1ppb"
                 demo_pdb_text = (demo_dir / "1PPB.pdb").read_text(encoding="utf-8", errors="replace")
                 blank_lines = [
@@ -725,16 +729,32 @@ def main() -> None:
                 ]
                 blank_pdb = out_dir / "1PPB_blank_chain.pdb"
                 blank_pdb.write_text("\n".join(blank_lines), encoding="utf-8")
+                blank_csv = out_dir / "thrombin_1ppb_blank_chain.csv"
+                demo_csv_text = (demo_dir / "thrombin_1ppb_decomp.csv").read_text(encoding="utf-8")
+                blank_csv_lines = []
+                res1_idx = -1
+                for idx_ln, ln in enumerate(demo_csv_text.splitlines()):
+                    if idx_ln == 0:
+                        res1_idx = ln.split(",").index("res_1")
+                        blank_csv_lines.append(ln)
+                    elif not ln:
+                        blank_csv_lines.append(ln)
+                    else:
+                        parts = ln.split(",")
+                        if res1_idx >= 0 and len(parts) > res1_idx and (parts[res1_idx].startswith("H:") or parts[res1_idx].startswith("L:")):
+                            parts[res1_idx] = "_:" + parts[res1_idx][2:]
+                        blank_csv_lines.append(",".join(parts))
+                blank_csv.write_text("\n".join(blank_csv_lines) + "\n", encoding="utf-8")
 
                 page.get_by_text("1. Data & Inventory", exact=False).first.click()
                 ds_input = page.get_by_label("Dataset (.csv / .csv.gz", exact=False)
                 if not ds_input.is_visible():
                     page.get_by_text("Local Files & Upload", exact=False).first.click()
-                _fill_and_commit(ds_input, str(demo_dir / "thrombin_1ppb_decomp.csv"))
+                _fill_and_commit(ds_input, str(blank_csv))
                 _fill_and_commit(page.get_by_label("Metadata Sidecar (.yaml / .json)"), str(demo_dir / "thrombin_1ppb_meta.yaml"))
                 _fill_and_commit(page.get_by_label("Structure (.pdb, optional)"), str(blank_pdb))
                 page.get_by_role("button", name="Load Local Files").click()
-                page.get_by_text("thrombin_1ppb_decomp.csv", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                page.get_by_text("thrombin_1ppb_blank_chain.csv", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 _fill_and_commit(page.get_by_label("Bootstrap Replicates (n_boot)"), "400")
                 run_analysis(page)
                 page.get_by_text("5. 3D Viewer", exact=False).first.click()
@@ -764,6 +784,113 @@ def main() -> None:
                 s11 = ss_dir / "11_blank_chain_pdb_3d.png"
                 _save_screenshot(page, s11)
                 evidence["screenshots"].append(s11.name)
+
+                # DSS-001 browser regression: chain-B identifiers (B:GLY:11, R:B:GLY:11, B:ALA:12)
+                # against a chain-A-only PDB must colour ZERO residues (no cross-chain fallback).
+                cc_pdb = out_dir / "dss001_chain_a_only.pdb"
+                cc_pdb.write_text(
+                    "ATOM      1  CA  GLY A  11      10.000  10.000  10.000  1.00 20.00           C\n"
+                    "ATOM      2  CA  ALA A  12      13.800  10.000  10.000  1.00 20.00           C\n"
+                    "ATOM      3  CA  VAL A  13      17.600  10.000  10.000  1.00 20.00           C\n"
+                    "END\n",
+                    encoding="utf-8",
+                )
+                cc_csv = out_dir / "dss001_cross_chain_probe.csv"
+                cc_rows = [
+                    "system_id,state_id,replica_id,method_id,component,res_1,res_2,sample_id,frame_id,time_ps,energy_total,energy_unit"
+                ]
+                for fr in range(1, 13):
+                    for res_tok, base_e in (("B:GLY:11", -5.0), ("R:B:GLY:12", -3.0), ("B:VAL:13", -1.5)):
+                        e_val = round(base_e + 0.05 * ((fr % 4) - 1.5), 4)
+                        cc_rows.append(
+                            f"CC_SYS,WT,R1,GB2,total,{res_tok},DECOMP_PARTNER_ALL,f{fr},{fr},{fr * 10.0},{e_val},kcal/mol"
+                        )
+                cc_csv.write_text("\n".join(cc_rows) + "\n", encoding="utf-8")
+                cc_meta = out_dir / "dss001_cross_chain_meta.yaml"
+                cc_meta.write_text(
+                    'schema_version: "0.1"\nenergy_unit: kcal/mol\nsign_convention: negative_is_stabilizing\nsnapshots_shared_across_methods: false\n',
+                    encoding="utf-8",
+                )
+                page.get_by_text("1. Data & Inventory", exact=False).first.click()
+                ds_input = page.get_by_label("Dataset (.csv / .csv.gz", exact=False)
+                if not ds_input.is_visible():
+                    page.get_by_text("Local Files & Upload", exact=False).first.click()
+                _fill_and_commit(ds_input, str(cc_csv))
+                _fill_and_commit(page.get_by_label("Metadata Sidecar (.yaml / .json)"), str(cc_meta))
+                _fill_and_commit(page.get_by_label("Structure (.pdb, optional)"), str(cc_pdb))
+                page.get_by_role("button", name="Load Local Files").click()
+                page.get_by_text("dss001_cross_chain_probe.csv", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                _fill_and_commit(page.get_by_label("Top-k Hotspots"), "2")
+                _fill_and_commit(page.get_by_label("Bootstrap Replicates (n_boot)"), "200")
+                run_analysis(page)
+                page.get_by_text("5. 3D Viewer", exact=False).first.click()
+                _wait_viewer_ready_or_error(page)
+                page.wait_for_function(
+                    """() => {
+                        if (!window.__decompstat_mol3d) return false;
+                        return window.__decompstat_mol3d.getColouredKeys().length === 0
+                            && window.__decompstat_mol3d.getCanvasStats().mapped_count === 0;
+                    }""",
+                    timeout=UI_WAIT_MS,
+                )
+                evidence["dss001_cross_chain"] = page.evaluate(
+                    """() => ({
+                        mapped_count: window.__decompstat_mol3d.getCanvasStats().mapped_count,
+                        coloured_count: window.__decompstat_mol3d.getColouredKeys().length,
+                    })"""
+                )
+                s19 = ss_dir / "19_dss001_cross_chain_refused.png"
+                _save_screenshot(page, s19)
+                evidence["screenshots"].append(s19.name)
+
+                # DSS-002 browser regression: constant target ranking -> backend returns spearman_rho=None;
+                # Tab 4 must show N/A explanation, preserve valid Jaccard + scatter, and export cleanly.
+                tied_csv = out_dir / "dss002_constant_target.csv"
+                tied_rows = [
+                    "system_id,state_id,replica_id,method_id,component,res_1,res_2,sample_id,frame_id,time_ps,energy_total,energy_unit"
+                ]
+                for fr in range(1, 13):
+                    for r_idx, r_tok in enumerate(("A:ALA:1", "A:ASP:2", "A:TRP:3", "A:SER:4", "A:GLU:5")):
+                        e_ref = round(-4.5 + 0.9 * r_idx + 0.05 * ((fr % 4) - 1.5), 4)
+                        e_tgt = -2.0  # Identical constant mean across all entities -> undefined Spearman
+                        tied_rows.append(
+                            f"TIED_SYS,WT,R1,A_REF,total,{r_tok},DECOMP_PARTNER_ALL,f{fr},{fr},{fr * 10.0},{e_ref},kcal/mol"
+                        )
+                        tied_rows.append(
+                            f"TIED_SYS,WT,R1,B_CONST,total,{r_tok},DECOMP_PARTNER_ALL,f{fr},{fr},{fr * 10.0},{e_tgt},kcal/mol"
+                        )
+                tied_csv.write_text("\n".join(tied_rows) + "\n", encoding="utf-8")
+                tied_meta = out_dir / "dss002_constant_target_meta.yaml"
+                tied_meta.write_text(
+                    'schema_version: "0.1"\nenergy_unit: kcal/mol\nsign_convention: negative_is_stabilizing\nsnapshots_shared_across_methods: true\n',
+                    encoding="utf-8",
+                )
+                page.get_by_text("1. Data & Inventory", exact=False).first.click()
+                ds_input = page.get_by_label("Dataset (.csv / .csv.gz", exact=False)
+                if not ds_input.is_visible():
+                    page.get_by_text("Local Files & Upload", exact=False).first.click()
+                _fill_and_commit(ds_input, str(tied_csv))
+                _fill_and_commit(page.get_by_label("Metadata Sidecar (.yaml / .json)"), str(tied_meta))
+                _fill_and_commit(page.get_by_label("Structure (.pdb, optional)"), "")
+                page.get_by_role("button", name="Load Local Files").click()
+                page.get_by_text("dss002_constant_target.csv", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                _fill_and_commit(page.get_by_label("Top-k Hotspots"), "3")
+                _fill_and_commit(page.get_by_label("Bootstrap Replicates (n_boot)"), "200")
+                run_analysis(page)
+                page.get_by_text("4. Rank Stability", exact=False).first.click()
+                page.get_by_text("undefined — constant input ranking", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                page.get_by_text("Top-3 Jaccard", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                dss002_na_ok = _any_visible(page, "undefined — constant input ranking") and _any_visible(page, "Top-3 Jaccard")
+                dss002_no_display_err = not _any_visible(page, "Result display error")
+                dss002_export_enabled = not _export_disabled(page)
+                s20 = ss_dir / "20_dss002_constant_ranking_spearman_na.png"
+                _save_screenshot(page, s20)
+                evidence["screenshots"].append(s20.name)
+                evidence["dss002_constant_ranking"] = {
+                    "spearman_na_explained": dss002_na_ok,
+                    "no_result_display_error": dss002_no_display_err,
+                    "export_enabled": dss002_export_enabled,
+                }
 
                 # Phase 3B: Native AMBER / gmx_MMPBSA import browser workflow
                 # (refusal of real CC-BY averaged-only .dat -> two-protocol AMBER preview & convert ->
@@ -799,10 +926,11 @@ def main() -> None:
                 page.get_by_text("Import Native AMBER MMPBSA.py / gmx_MMPBSA", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 page.get_by_text("Import Native AMBER MMPBSA.py / gmx_MMPBSA", exact=False).first.click()
 
-                # 1. Refusal of real CC-BY averaged-only .dat
+                # 1. Refusal of real CC-BY averaged-only .dat (X8: wait for both alert and markdown preview body)
                 _fill_and_commit(page.get_by_label("Protocol 1 Native File", exact=False), str(avg_fixture))
                 page.get_by_role("button", name="Detect & Preview Native File(s)").click()
                 page.get_by_text("REFUSED [AVERAGED_ONLY]", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                page.get_by_text("-deo", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 nat_refused_ok = _any_visible(page, "REFUSED [AVERAGED_ONLY]") and _any_visible(page, "-deo")
                 s15 = ss_dir / "15_phase3b_native_refusal_averaged_only.png"
                 _save_screenshot(page, s15)
@@ -814,6 +942,8 @@ def main() -> None:
                 _fill_and_commit(page.get_by_label("Protocol 2 Native File", exact=False), str(nat_gb5))
                 page.get_by_role("button", name="Detect & Preview Native File(s)").click()
                 page.get_by_text("Native file(s) validated and ready to convert", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                page.get_by_text("amber_mmpbsa", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                page.get_by_text("SUPPORTED", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 nat_preview_ok = _any_visible(page, "amber_mmpbsa") and _any_visible(page, "SUPPORTED")
 
                 _fill_and_commit(page.get_by_label("System ID *", exact=False), "NATIVE_E2E")
@@ -910,22 +1040,36 @@ def main() -> None:
                     "zero_orphans_reported": ("Surviving Children: 0" in cancelled_txt or "surviving_children=0" in cancelled_txt),
                 }
 
-                # Phase 2E R3: WebGL unavailability must yield a visible, informative error.
-                # Deterministic fault injection on a fresh page: before the 3D viewer first
-                # initialises (it mounts lazily when Tab 5 is opened), stub $3Dmol.createViewer
-                # to throw the standard three.js WebGL-context error.
+                # Phase 2E R3 + DSS-003: WebGL unavailability must yield a visible, informative error.
+                # Deterministic pre-initialization fault injection via add_init_script BEFORE goto():
+                # pn.Tabs mounts Mol3DViewer eagerly on page load, so defining a non-overwritable
+                # window.$3Dmol stub prior to navigation guarantees createViewer throws on first init.
                 fail_ctx = browser.new_context(viewport={"width": 1440, "height": 900})
-                fail_page = fail_ctx.new_page()
-                fail_page.goto(auth_url, wait_until="networkidle", timeout=45000)
-                fail_page.get_by_text("Validated with", exact=False).first.wait_for(timeout=30000)
-                fail_page.evaluate(
-                    "() => { window.$3Dmol = { createViewer: function () "
-                    "{ throw new Error('Error creating WebGL context.'); } }; }"
+                fail_ctx.add_init_script(
+                    """(() => {
+                        const stub = {
+                            createViewer: function () {
+                                throw new Error('Error creating WebGL context.');
+                            }
+                        };
+                        Object.defineProperty(window, '$3Dmol', {
+                            configurable: true,
+                            enumerable: true,
+                            get: function () { return stub; },
+                            set: function () { /* keep fault stub active before viewer init */ },
+                        });
+                    })();"""
                 )
+                fail_page = fail_ctx.new_page()
+                fail_page.goto(auth_url, wait_until="networkidle", timeout=90000)
+                fail_page.get_by_text("Validated with", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 fail_page.get_by_text("5. 3D Viewer", exact=False).first.click()
                 fail_page.wait_for_function(
                     "() => window.__decompstat_mol3d_error !== undefined || window.__decompstat_mol3d !== undefined",
                     timeout=25000,
+                )
+                fail_page.get_by_text("3D molecular viewer failed to initialize", exact=False).first.wait_for(
+                    timeout=UI_WAIT_MS
                 )
                 init_error = fail_page.evaluate("() => window.__decompstat_mol3d_error || null")
                 success_hook = fail_page.evaluate("() => window.__decompstat_mol3d !== undefined")
@@ -935,11 +1079,17 @@ def main() -> None:
                 evidence["screenshots"].append(s14.name)
                 evidence["viewer_init_error"] = {
                     "webgl_forced_unavailable": True,
-                    "method": "injected $3Dmol.createViewer failure ('Error creating WebGL context.') before first Tab-5 render",
+                    "method": "pre-navigation context.add_init_script $3Dmol.createViewer fault ('Error creating WebGL context.')",
                     "error_hook": init_error,
+                    "error_stage": (init_error or {}).get("stage"),
                     "success_hook_published": bool(success_hook),
                     "error_box_visible": bool(error_box_visible),
                     "message_mentions_webgl": bool(init_error and "WebGL" in str(init_error.get("message", ""))),
+                    "positive_control_normal_webgl_ok": bool(
+                        canvas_stats.get("exists")
+                        and canvas_stats.get("has_png_uri")
+                        and demo_coloured_count == 48
+                    ),
                 }
                 fail_ctx.close()
 
@@ -1055,14 +1205,27 @@ def main() -> None:
             and blank.get("coloured_count") == 48
             and blank.get("all_keys_underscore") is True
         ),
+        # DSS-001: chain-qualified residues (B:GLY:11 / R:B:GLY:12) never cross-map onto chain A.
+        "dss001_cross_chain_refused": bool(
+            (evidence.get("dss001_cross_chain") or {}).get("mapped_count") == 0
+            and (evidence.get("dss001_cross_chain") or {}).get("coloured_count") == 0
+        ),
+        # DSS-002: constant target ranking renders explicit N/A explanation without display error.
+        "dss002_constant_ranking_handled": bool(
+            (evidence.get("dss002_constant_ranking") or {}).get("spearman_na_explained") is True
+            and (evidence.get("dss002_constant_ranking") or {}).get("no_result_display_error") is True
+            and (evidence.get("dss002_constant_ranking") or {}).get("export_enabled") is True
+        ),
         # Phase 2E B1: completed-run parameter change invalidated continuously for >= 2 s.
         "b1_parameter_change_invalidated": bool(evidence["b1_parameter_change_stale"].get("all_samples_ok")),
-        # Phase 2E R3: WebGL failure produces a visible error instead of a blank viewer.
+        # Phase 2E R3 + DSS-003: pre-init WebGL failure produces a visible error alongside positive WebGL control.
         "viewer_init_error_reported": bool(
             viewer_init_error.get("error_hook")
+            and viewer_init_error.get("error_stage") == "webgl-createViewer"
             and viewer_init_error.get("success_hook_published") is False
             and viewer_init_error.get("error_box_visible") is True
             and viewer_init_error.get("message_mentions_webgl") is True
+            and viewer_init_error.get("positive_control_normal_webgl_ok") is True
         ),
         # Phase 3B: Native AMBER / gmx_MMPBSA import real-browser workflow checks
         "phase3b_native_averaged_refused": bool((evidence.get("phase3b_native_import_e2e") or {}).get("averaged_only_refused")),

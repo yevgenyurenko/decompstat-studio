@@ -156,16 +156,22 @@ def _check_temporal_and_replica_warnings(df: pd.DataFrame) -> list[str]:
 
     non_mono_cols: list[str] = []
     dup_cols: list[str] = []
+    invalid_cols: list[str] = []
     placeholder_time_notes: list[str] = []
     n_series: int | None = None
     n_non_mono = 0
     n_dup = 0
 
+    def _is_blank_or_na(s: pd.Series) -> pd.Series:
+        if pd.api.types.is_numeric_dtype(s):
+            return s.isna()
+        return s.isna() | (s.astype(str).str.strip() == "")
+
     # First evaluate frame_id so we know whether a constant placeholder time_ps can be safely ignored (Phase 3A M2).
     frame_id_strictly_monotonic = False
     if "frame_id" in df.columns:
         f_vals = pd.to_numeric(df["frame_id"], errors="coerce")
-        f_valid = f_vals.notna()
+        f_valid = f_vals.notna() & np.isfinite(f_vals.to_numpy(dtype="float64"))
         if int(f_valid.sum()) >= 2:
             ftmp = df.loc[f_valid, key_cols].copy()
             ftmp["_v"] = f_vals[f_valid].to_numpy(dtype="float64")
@@ -180,11 +186,18 @@ def _check_temporal_and_replica_warnings(df: pd.DataFrame) -> list[str]:
     for tcol in ("frame_id", "time_ps"):
         if tcol not in df.columns:
             continue
-        vals = pd.to_numeric(df[tcol], errors="coerce")
-        valid = vals.notna()
+        raw_s = df[tcol]
+        blank_mask = _is_blank_or_na(raw_s)
+        if bool(blank_mask.all()):
+            continue
+        vals = pd.to_numeric(raw_s, errors="coerce")
+        valid = vals.notna() & np.isfinite(vals.to_numpy(dtype="float64"))
+        n_invalid_rows = int((~valid).sum())
+        if n_invalid_rows > 0:
+            invalid_cols.append(f"{tcol}: {n_invalid_rows} missing/non-numeric row(s)")
         if int(valid.sum()) < 2:
             continue
-        if tcol == "time_ps" and frame_id_strictly_monotonic:
+        if tcol == "time_ps" and frame_id_strictly_monotonic and n_invalid_rows == 0:
             uniq_t = np.unique(vals[valid].to_numpy(dtype="float64"))
             if uniq_t.size == 1:
                 placeholder_time_notes.append(
@@ -209,6 +222,13 @@ def _check_temporal_and_replica_warnings(df: pd.DataFrame) -> list[str]:
             n_dup = max(n_dup, c_dup)
 
     warnings_out.extend(placeholder_time_notes)
+
+    if invalid_cols:
+        warnings_out.append(
+            f"Missing or non-numeric temporal identifier(s) detected ({'; '.join(invalid_cols)}). "
+            "Populated frame_id/time_ps columns must be complete and finite for every analysed entity; "
+            "analyses affecting incomplete series will fail closed."
+        )
 
     if non_mono_cols:
         warnings_out.append(

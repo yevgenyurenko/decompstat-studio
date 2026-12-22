@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "decompstat-studio"
-version = "0.3.0rc9"
+version = "0.3.0rc10"
 description = "Interactive local scientific GUI for DecompStat statistical auditing and uncertainty-aware 3D molecular visualization of MM/PBSA and MM/GBSA residue decompositions."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -33,7 +33,7 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Chemistry",
 ]
 dependencies = [
-  "decompstat @ https://zenodo.org/records/23954247/files/decompstat-1.0.1-py3-none-any.whl",
+  "decompstat @ https://zenodo.org/records/23954247/files/decompstat-1.0.1-py3-none-any.whl#sha256=3fcc3899e0190398d8140caf89694ef33acabfea99d23410fc4e89cce33842dd",
   "panel>=1.5,<2.0",
   "bokeh>=3.6,<4.0",
   "numpy>=1.26,<3.0",

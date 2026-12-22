@@ -446,11 +446,13 @@ def test_b2_valid_reference_mappings_are_preserved() -> None:
     assert msum.colouring_gate()[0] is True
     assert len(msum.colouring_eligible()) == 48
 
-    # Blank-chain structures keep their "_" keys and exact mapping (Phase 2C F-16 preserved).
+    # Blank-chain structures keep their "_" keys for blank-chain / chainless identifiers,
+    # while explicit foreign chains (e.g. A:ARG:44) are refused (DSS-001).
     blank_pdb = [PDBResidue("_", 44, "", "ARG", (0.0, 0.0, 0.0)), PDBResidue("_", 45, "", "GLY", (0.0, 0.0, 0.0))]
-    ms_blank = map_entities_to_pdb(["A:ARG:44", "GLY45"], blank_pdb)
-    assert ms_blank.entity_to_pdb_key == {"A:ARG:44": "_:44", "GLY45": "_:45"}
-    assert ms_blank.colouring_eligible() == {"A:ARG:44": "_:44", "GLY45": "_:45"}
+    ms_blank = map_entities_to_pdb(["_:ARG:44", "GLY45", "A:ARG:44"], blank_pdb)
+    assert ms_blank.entity_to_pdb_key == {"_:ARG:44": "_:44", "GLY45": "_:45"}
+    assert ms_blank.colouring_eligible() == {"_:ARG:44": "_:44", "GLY45": "_:45"}
+    assert ms_blank.unmatched_entities == ["A:ARG:44"]
 
 
 # ---------------------------------------------------------------------------------------

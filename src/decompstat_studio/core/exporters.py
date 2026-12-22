@@ -754,11 +754,30 @@ def verify_exported_bundle(
                     ref_ra = json.loads((bdir / "rank_agreement.json").read_text(encoding="utf-8"))
                     new_ra_raw = json.loads(out_ra.read_text(encoding="utf-8"))
                     new_ra = new_ra_raw["records"][0] if isinstance(new_ra_raw, dict) and "records" in new_ra_raw else new_ra_raw
-                    d_rho = abs(float(ref_ra["spearman_rho"]) - float(new_ra["spearman_rho"]))
-                    d_jac = abs(float(ref_ra["top_k_jaccard"]) - float(new_ra["top_k_jaccard"]))
-                    checks["replay_max_abs_diff"]["rank_agreement.json"] = max(d_rho, d_jac)
-                    if max(d_rho, d_jac) > tolerance:
-                        errors.append(f"Replay mismatch for rank_agreement.json: rho_diff={d_rho}, jaccard_diff={d_jac}")
+                    ref_rho = ref_ra.get("spearman_rho")
+                    new_rho = new_ra.get("spearman_rho")
+                    if ref_rho is None and new_rho is None:
+                        d_rho = 0.0
+                    elif ref_rho is None or new_rho is None:
+                        d_rho = float("inf")
+                        errors.append(f"Replay mismatch for rank_agreement.json: spearman_rho bundle={ref_rho!r} vs replay={new_rho!r}")
+                    else:
+                        d_rho = abs(float(ref_rho) - float(new_rho))
+
+                    ref_jac = ref_ra.get("top_k_jaccard")
+                    new_jac = new_ra.get("top_k_jaccard")
+                    if ref_jac is None and new_jac is None:
+                        d_jac = 0.0
+                    elif ref_jac is None or new_jac is None:
+                        d_jac = float("inf")
+                        errors.append(f"Replay mismatch for rank_agreement.json: top_k_jaccard bundle={ref_jac!r} vs replay={new_jac!r}")
+                    else:
+                        d_jac = abs(float(ref_jac) - float(new_jac))
+
+                    if np.isfinite(d_rho) and np.isfinite(d_jac):
+                        checks["replay_max_abs_diff"]["rank_agreement.json"] = max(d_rho, d_jac)
+                        if max(d_rho, d_jac) > tolerance:
+                            errors.append(f"Replay mismatch for rank_agreement.json: rho_diff={d_rho}, jaccard_diff={d_jac}")
 
                 # 4. Residue uncertainty replay via replay_uncertainty.py
                 if (bdir / "residue_uncertainty.csv").is_file() and (bdir / "replay_uncertainty.py").is_file():

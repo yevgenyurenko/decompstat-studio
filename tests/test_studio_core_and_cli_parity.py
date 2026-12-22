@@ -78,17 +78,18 @@ def test_structure_mapper_chains_icodes_and_offsets() -> None:
     pdb_res = parse_pdb_ca_residues(pdb_txt)
     assert len(pdb_res) >= 280
 
-    # Multi-chain + insertion codes + non-insertion neighbors + unmatched token.
-    # Phase 2C: every one of these identifiers is residue-type consistent (exact).
-    entities = ["H:LEU60", "H:TYR60A", "H:TRP60D", "L:ASP1A", "L:LYS14A", "R:ASP:189", "UNKNOWN_LIG"]
+    # Multi-chain + insertion codes + chainless exact match + absent explicit chain (DSS-001) + unmatched token.
+    # Phase 2C + DSS-001: explicitly chain-qualified tokens never fall back to another chain.
+    entities = ["H:LEU60", "H:TYR60A", "H:TRP60D", "L:ASP1A", "L:LYS14A", "ASP189", "R:ASP:189", "UNKNOWN_LIG"]
     msum = map_entities_to_pdb(entities, pdb_res)
     assert msum.entity_to_pdb_key["H:LEU60"] == "H:60"
     assert msum.entity_to_pdb_key["H:TYR60A"] == "H:60A"
     assert msum.entity_to_pdb_key["H:TRP60D"] == "H:60D"
     assert msum.entity_to_pdb_key["L:ASP1A"] == "L:1A"
     assert msum.entity_to_pdb_key["L:LYS14A"] == "L:14A"
-    assert msum.entity_to_pdb_key["R:ASP:189"] == "H:189"
-    assert msum.unmatched_entities == ["UNKNOWN_LIG"]
+    assert msum.entity_to_pdb_key["ASP189"] == "H:189"
+    assert "R:ASP:189" not in msum.entity_to_pdb_key
+    assert msum.unmatched_entities == ["R:ASP:189", "UNKNOWN_LIG"]
     assert msum.exact_count == 6 and msum.mismatch_count == 0 and msum.ambiguous_count == 0
 
     # Offset is applied only when explicitly requested (never guessed).

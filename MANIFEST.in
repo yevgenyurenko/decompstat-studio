@@ -5,6 +5,7 @@ include CHANGELOG.md
 include CITATION.cff
 include README.md
 include requirements.txt
+include setup.py
 include Launch_DecompStat_Studio.bat
 include Stop_DecompStat_Studio.bat
 recursive-include docs *.md

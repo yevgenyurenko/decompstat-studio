@@ -2,16 +2,24 @@
 from __future__ import annotations
 
 import pathlib
+import re
 import subprocess
 
-__version__ = "0.3.0rc9"
-__build_commit__ = ""  # Populated when available or resolved dynamically from git checkout
+from decompstat_studio._build_info import valid_build_commit
+
+__version__ = "0.3.0rc10"
+__build_commit__ = ""  # Optional runtime/testing override; prefer _build_info.BUILD_COMMIT
+
+_HEX_COMMIT_RE = re.compile(r"^[0-9a-f]{40}(\+dirty)?$")
 
 
 def get_source_commit() -> str:
-    """Return the 40-char git commit SHA when running in a git checkout, or build metadata if frozen."""
-    if __build_commit__:
-        return __build_commit__
+    """Return the verifiable 40-char git commit SHA from build metadata or active git checkout."""
+    if __build_commit__ and _HEX_COMMIT_RE.match(__build_commit__.strip()):
+        return __build_commit__.strip()
+    stamped = valid_build_commit()
+    if stamped:
+        return stamped
     try:
         repo_root = pathlib.Path(__file__).resolve().parents[2]
         if (repo_root / ".git").exists():
@@ -28,4 +36,4 @@ def get_source_commit() -> str:
                 return sha
     except Exception:
         pass
-    return "unknown (installed package)"
+    return "unknown (untracked source)"

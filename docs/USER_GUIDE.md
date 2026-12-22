@@ -1,4 +1,4 @@
-# DecompStat Studio User Guide (`v0.3.0rc9`)
+# DecompStat Studio User Guide (`v0.3.0rc10`)
 
 This guide documents scientific conventions, input schemas, structural mapping rules, provenance verification, local security, and troubleshooting for **DecompStat Studio**.
 
@@ -12,7 +12,7 @@ DecompStat Studio provides an interactive, offline-capable graphical interface a
 |---|---|---|
 | `decompstat==1.0.1` | Published statistical backend & CLI | Published (`10.5281/zenodo.23954247`) |
 | `decompstat-mcp` `v0.1.1` | Read-only MCP server for AI assistants | Published (`10.5281/zenodo.25427271`) |
-| `decompstat-studio` `v0.3.0rc9` | Local graphical workbench (this package) | Public beta release candidate |
+| `decompstat-studio` `v0.3.0rc10` | Local graphical workbench (this package) | Public beta release candidate |
 | DecompStat-2 `polar` / AmberTools GB8 | Polar-response analysis & GPL-3.0 GB8 | **Excluded** from this release |
 
 All statistical estimators are called directly from `decompstat==1.0.1` without modification.
@@ -27,7 +27,7 @@ All statistical estimators are called directly from `decompstat==1.0.1` without 
 python -m venv .venv
 source .venv/bin/activate        # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install decompstat_studio-0.3.0rc9-py3-none-any.whl
+pip install decompstat_studio-0.3.0rc10-py3-none-any.whl
 ```
 
 ### Launching
@@ -64,11 +64,16 @@ decompstat-studio stop --port 5071
 
 DecompStat Studio accepts canonical Schema v0.1 `.csv` and gzip-compressed `.csv.gz` tables (other compression formats such as `.bz2`, `.xz`, `.zip` are rejected before `pandas` ingestion), paired with a `.yaml`, `.yml`, or `.json` metadata sidecar.
 
-Required data columns (validated by `decompstat.validate.validate_dataset`):
-- `system_id`, `state_id`, `replica_id`, `method_id`, `component`, `res_1`, `res_2`, `sample_id`, `frame_id`, `time_ps`, `energy_total`.
+Backend-required data columns (enforced verbatim by `decompstat.schema.REQUIRED_COLUMNS` / `decompstat.validate.validate_dataset`):
+- `sample_id`, `system_id`, `state_id`, `method_id`, `res_1`, `res_2`, `energy_total`.
 
-Required metadata fields:
-- `schema_version: "0.1"`, `dataset_id`, `energy_unit` (e.g., `kcal/mol`), `snapshots_shared_across_methods` (`true` or `false` — never assume pairing unless snapshots are truly shared). Click **Show Metadata Template** in the sidebar to copy a conservative starter template.
+Optional canonical data columns (`decompstat.schema.OPTIONAL_COLUMNS`):
+- `frame_id`, `replica_id`, `time_ps`, `energy_unit`, `component` (defaults to `"total"` when omitted).
+- Native AMBER `MMPBSA.py` / `gmx_MMPBSA` imports emit `frame_id` and `replica_id` explicitly and omit `time_ps` so physical time is never fabricated.
+
+Allowed metadata sidecar fields (unknown keys are rejected by `decompstat.schema.load_metadata`):
+- **Required:** `schema_version: "0.1"`, `energy_unit` (`"kcal/mol"` or `"kJ/mol"`), `sign_convention` (`"negative_is_stabilizing"`), `snapshots_shared_across_methods` (`true` or `false` — never assume pairing unless snapshots are truly shared).
+- **Optional:** `snapshot_definition` (free-text description of trajectory stride and pairing), `provenance` (nested mapping for dataset/system metadata; custom identifiers belong inside `provenance`, not as unsupported top-level keys). Click **Show Metadata Template** in the sidebar to copy a conservative starter template.
 
 ### Loading datasets exceeding 20 MiB
 
@@ -81,7 +86,7 @@ Required metadata fields:
 
 DecompStat Studio shares a single native importer (`decompstat_studio.core.native_import`) between the **Tab 1 GUI** and the **`decompstat-studio import-native` CLI**. Detection is strictly content-based over full logical CSV records (supporting quoted embedded newlines); filename extensions are never trusted.
 
-### Supported-Format Matrix (`v0.3.0rc9`)
+### Supported-Format Matrix (`v0.3.0rc10`)
 
 | Format / Writer Shape | Support Status | Notes & Refusal Policy |
 |---|---|---|
@@ -106,19 +111,20 @@ DecompStat Studio shares a single native importer (`decompstat_studio.core.nativ
 
 ---
 
-## 4. Temporal-Order Policy (M2)
+## 4. Temporal-Order Policy (M2 & DSS-006)
 
 Moving-block bootstrap uncertainty depends on the chronological order of snapshots along each trajectory:
 
-1. **Standard monotonic series:** Both `frame_id` and `time_ps` are strictly monotonically increasing along the backend's canonical sample order for every analysed entity.
-2. **Constant placeholder `time_ps` (allowed with explicit warning):** Some trajectory converters emit a constant placeholder `time_ps` (for example `0.0` on every frame) while preserving a complete, strictly monotonically increasing `frame_id` for every entity. DecompStat Studio detects this specific case, emits a clear diagnostic warning in the UI and `provenance.json`, and allows analysis based on the valid `frame_id` order.
-3. **Fail-closed refusal:** Partial duplicate `time_ps` values, non-monotonic `time_ps`, missing/non-numeric `frame_id`, duplicate `frame_id`, or scrambled ordering along any entity in the analysed slice cause the run to **fail closed** with an error listing the affected entities.
+1. **Standard monotonic series:** Every populated temporal column (`frame_id` and/or `time_ps`) must contain complete, finite numeric values that are strictly monotonically increasing along the backend's canonical sample order for every analysed entity. Non-consecutive strictly increasing integer `frame_id` values (for example, `gmx_MMPBSA` stride frames `5, 7, 11`) are valid.
+2. **Omitted optional temporal columns:** Datasets that omit optional `time_ps` (such as native AMBER/`gmx_MMPBSA` imports) or leave an optional temporal column completely blank across the analysed group are validated on any populated temporal column without fabricating timestamps.
+3. **Constant placeholder `time_ps` (allowed with explicit warning):** Some trajectory converters emit a complete, finite constant placeholder `time_ps` (for example `0.0` on every row) while preserving a complete, strictly monotonically increasing `frame_id` for every entity. DecompStat Studio detects this specific case, emits a clear diagnostic warning in the UI and `provenance.json`, and allows analysis based on the valid `frame_id` order.
+4. **Fail-closed refusal:** Missing/blank or non-numeric/non-finite entries inside any populated `frame_id` or `time_ps` column are **never** silently discarded; along with duplicate values, partial duplicates, non-monotonic steps, or scrambled ordering along any entity in the analysed slice, they cause the run to **fail closed** with an error listing the affected entities.
 
 ---
 
-## 5. Molecular Mapping Rules & Fail-Closed Safeguards (M1)
+## 5. Molecular Mapping Rules & Fail-Closed Safeguards (M1 & DSS-001)
 
-When a local `.pdb` file is loaded, `StructureMapper` parses protein `CA` atoms (`ATOM` records) and classifies every analysed `res_1` entity into one of six explicit categories:
+When a local `.pdb` file is loaded, `StructureMapper` parses protein `CA` atoms (`ATOM` records) and classifies every analysed `res_1` entity into one of six explicit categories. **Explicitly chain-qualified identifiers** (such as `A:ARG:120`, `B:GLY:11`, `R:B:GLY:11`, `R:B:GLY:2:A`, `H:TYR60A`, or explicit blank-chain `_:ARG:44` / `R::SER:3`) **never fall back to another chain** when their declared chain/position is absent from the PDB; only genuinely chainless identifiers (such as `TYR60A` or `GLY45`) may resolve against a preferred chain or a unique PDB candidate.
 
 | Classification | Meaning | Colourable? |
 |---|---|---|
@@ -204,5 +210,5 @@ Tab 5 uses locally bundled `3Dmol.js` (WebGL). If the viewer displays a **3D mol
 | Pairwise decompositions (multiple `res_2` per `res_1`) | Full tables, plots & exports; 3D residue colouring disabled with explanation |
 | Renumbered/mismatched PDB structures without known explicit offset | Fail-closed (3D colouring disabled) |
 | Nameless residue identifiers (`H:57`, `385`) in 3D | Unverified (never coloured) |
-| mmCIF, multi-model PDBs, HETATM/ligand 3D colouring | Out of scope in `v0.3.0rc9` |
-| DecompStat-2 polar-response (`polar`) or AmberTools GPL-3.0 GB8 | Excluded from `v0.3.0rc9` |
+| mmCIF, multi-model PDBs, HETATM/ligand 3D colouring | Out of scope in `v0.3.0rc10` |
+| DecompStat-2 polar-response (`polar`) or AmberTools GPL-3.0 GB8 | Excluded from `v0.3.0rc10` |
