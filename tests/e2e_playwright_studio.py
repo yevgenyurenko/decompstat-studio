@@ -542,12 +542,11 @@ def main() -> None:
 
                 # Tab 6: Export Reproducible Provenance Bundle
                 page.get_by_text("6. Provenance & Export", exact=False).first.click()
-                page.wait_for_timeout(500)
                 # Set Export Output Directory to our temp folder
-                page.get_by_label("Export Output Directory").fill(str(export_tmp))
-                page.get_by_label("Bundle Name (optional, non-overwriting)").fill("e2e_verified_bundle")
+                _fill_and_commit(page.get_by_label("Export Output Directory"), str(export_tmp))
+                _fill_and_commit(page.get_by_label("Bundle Name (optional, non-overwriting)"), "e2e_verified_bundle")
                 page.get_by_role("button", name="Export Reproducible Provenance Bundle").click()
-                page.get_by_text("Exported reproducible bundle:", exact=False).first.wait_for(timeout=15000)
+                page.get_by_text("Exported reproducible bundle:", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 page.wait_for_timeout(400)
                 s6 = ss_dir / "06_studio_provenance_export.png"
                 _save_screenshot(page, s6)
@@ -613,11 +612,11 @@ def main() -> None:
                         raise ValueError("Set STUDIO_E2E_REF_DATA, STUDIO_E2E_REF_META, and STUDIO_E2E_REF_PDB together.")
                     page.get_by_text("1. Data & Inventory", exact=False).first.click()
                     page.get_by_text("Local Files & Upload", exact=False).first.click()
-                    page.get_by_label("Dataset (.csv / .csv.gz", exact=False).fill(ref_data)
-                    page.get_by_label("Metadata Sidecar (.yaml / .json)").fill(ref_meta)
-                    page.get_by_label("Structure (.pdb, optional)").fill(ref_pdb)
+                    _fill_and_commit(page.get_by_label("Dataset (.csv / .csv.gz", exact=False), ref_data)
+                    _fill_and_commit(page.get_by_label("Metadata Sidecar (.yaml / .json)"), ref_meta)
+                    _fill_and_commit(page.get_by_label("Structure (.pdb, optional)"), ref_pdb)
                     page.get_by_role("button", name="Load Local Files").click()
-                    page.get_by_text(pathlib.Path(ref_data).name, exact=False).first.wait_for(timeout=30000)
+                    page.get_by_text(pathlib.Path(ref_data).name, exact=False).first.wait_for(timeout=UI_WAIT_MS)
                     page.wait_for_timeout(800)
 
                     # Phase 2E B1 / audit F-8: a newly loaded dataset must invalidate the previous
@@ -642,7 +641,7 @@ def main() -> None:
                         "export_button_disabled": b1_switch["sample_last"]["export_disabled"],
                         "b1_hold_2s": b1_switch,
                     }
-                    page.get_by_label("Bootstrap Replicates (n_boot)").fill("400")
+                    _fill_and_commit(page.get_by_label("Bootstrap Replicates (n_boot)"), "400")
                     run_analysis(page)
                     page.get_by_text("1. Data & Inventory", exact=False).first.click()
                     page.wait_for_timeout(400)
@@ -694,10 +693,10 @@ def main() -> None:
 
                     ref_export = export_tmp / "public_reference"
                     page.get_by_text("6. Provenance & Export", exact=False).first.click()
-                    page.get_by_label("Export Output Directory").fill(str(ref_export))
-                    page.get_by_label("Bundle Name (optional, non-overwriting)").fill("public_reference_bundle")
+                    _fill_and_commit(page.get_by_label("Export Output Directory"), str(ref_export))
+                    _fill_and_commit(page.get_by_label("Bundle Name (optional, non-overwriting)"), "public_reference_bundle")
                     page.get_by_role("button", name="Export Reproducible Provenance Bundle").click()
-                    page.get_by_text("public_reference_bundle", exact=False).first.wait_for(timeout=15000)
+                    page.get_by_text("public_reference_bundle", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                     ref_info["export_files"] = sorted(p.name for p in (ref_export / "public_reference_bundle").iterdir())
                     s10 = ss_dir / "10_public_reference_provenance_export.png"
                     _save_screenshot(page, s10)
@@ -719,13 +718,12 @@ def main() -> None:
                 ds_input = page.get_by_label("Dataset (.csv / .csv.gz", exact=False)
                 if not ds_input.is_visible():
                     page.get_by_text("Local Files & Upload", exact=False).first.click()
-                    page.wait_for_timeout(400)
-                ds_input.fill(str(demo_dir / "thrombin_1ppb_decomp.csv"))
-                page.get_by_label("Metadata Sidecar (.yaml / .json)").fill(str(demo_dir / "thrombin_1ppb_meta.yaml"))
-                page.get_by_label("Structure (.pdb, optional)").fill(str(blank_pdb))
+                _fill_and_commit(ds_input, str(demo_dir / "thrombin_1ppb_decomp.csv"))
+                _fill_and_commit(page.get_by_label("Metadata Sidecar (.yaml / .json)"), str(demo_dir / "thrombin_1ppb_meta.yaml"))
+                _fill_and_commit(page.get_by_label("Structure (.pdb, optional)"), str(blank_pdb))
                 page.get_by_role("button", name="Load Local Files").click()
-                page.get_by_text("thrombin_1ppb_decomp.csv", exact=False).first.wait_for(timeout=30000)
-                page.get_by_label("Bootstrap Replicates (n_boot)").fill("400")
+                page.get_by_text("thrombin_1ppb_decomp.csv", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                _fill_and_commit(page.get_by_label("Bootstrap Replicates (n_boot)"), "400")
                 run_analysis(page)
                 page.get_by_text("5. 3D Viewer", exact=False).first.click()
                 _wait_viewer_ready_or_error(page)
@@ -818,16 +816,17 @@ def main() -> None:
                 evidence["screenshots"].append(s16.name)
 
                 # 3. Run analysis on assembled two-protocol native dataset -> verify Tab 3 paired + Tab 5 3D safeguard
-                page.get_by_label("Top-k Hotspots").fill("4")
-                page.get_by_label("Top-k Hotspots").press("Enter")
-                page.get_by_label("Bootstrap Replicates (n_boot)").fill("300")
-                page.get_by_label("Bootstrap Replicates (n_boot)").press("Enter")
+                _fill_and_commit(page.get_by_label("Top-k Hotspots"), "4")
+                _fill_and_commit(page.get_by_label("Bootstrap Replicates (n_boot)"), "300")
                 run_analysis(page)
                 page.get_by_text("3. Paired Diff", exact=False).first.click()
-                page.wait_for_timeout(500)
+                page.get_by_text("GB5 − GB2", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                page.get_by_text("Paired comparison", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 nat_paired_ok = _any_visible(page, "GB5 − GB2") and _any_visible(page, "Paired comparison")
                 page.get_by_text("5. 3D Viewer", exact=False).first.click()
-                page.wait_for_timeout(600)
+                page.get_by_text(
+                    "3D colouring disabled for native MMPBSA.py / gmx_MMPBSA import", exact=False
+                ).first.wait_for(timeout=UI_WAIT_MS)
                 nat_3d_disabled_ok = _any_visible(page, "3D colouring disabled for native MMPBSA.py / gmx_MMPBSA import")
                 s17 = ss_dir / "17_phase3b_native_3d_safeguard.png"
                 _save_screenshot(page, s17)

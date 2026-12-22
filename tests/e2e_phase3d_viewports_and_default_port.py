@@ -21,7 +21,18 @@ import time
 from typing import Any
 from urllib.parse import urlparse
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
+
+UI_WAIT_MS = 60000 if os.name == "nt" else 20000
+
+
+def _fill_and_commit(locator, value: str, *, timeout: int = UI_WAIT_MS) -> None:
+    """Fill a Panel/Bokeh TextInput, commit via Tab blur, and confirm observable DOM sync."""
+    locator.wait_for(state="visible", timeout=timeout)
+    locator.fill(value)
+    locator.press("Tab")
+    expect(locator).to_have_value(value, timeout=timeout)
+    expect(locator).not_to_be_focused(timeout=timeout)
 
 VIEWPORTS = [
     ("1280x720", {"width": 1280, "height": 720}),
@@ -283,10 +294,10 @@ def main() -> None:
                     )
 
                     # U4 refusal preview check (no manual scroll by test!)
-                    page.get_by_label("Protocol 1 Native File", exact=False).fill(str(avg_fixture))
+                    _fill_and_commit(page.get_by_label("Protocol 1 Native File", exact=False), str(avg_fixture))
                     page.get_by_role("button", name="Detect & Preview Native File(s)").click()
-                    page.get_by_text("REFUSED [AVERAGED_ONLY]", exact=False).first.wait_for(timeout=15000)
-                    page.wait_for_timeout(350)
+                    page.get_by_text("REFUSED [AVERAGED_ONLY]", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                    page.get_by_text("Preview Refused [AVERAGED_ONLY]", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                     u4_refusal_in_vp = (
                         _in_viewport_visible(page, "Preview Refused [AVERAGED_ONLY]")
                         and _in_viewport_visible(page, "Native file refused:")
@@ -296,10 +307,10 @@ def main() -> None:
                     evidence["screenshots"].append(ss_refusal.name)
 
                     # U4 positive preview check (no manual scroll by test!)
-                    page.get_by_label("Protocol 1 Native File", exact=False).fill(str(amber_fixture))
+                    _fill_and_commit(page.get_by_label("Protocol 1 Native File", exact=False), str(amber_fixture))
                     page.get_by_role("button", name="Detect & Preview Native File(s)").click()
-                    page.get_by_text("Native file(s) validated and ready to convert", exact=False).first.wait_for(timeout=15000)
-                    page.wait_for_timeout(350)
+                    page.get_by_text("Native file(s) validated and ready to convert", exact=False).first.wait_for(timeout=UI_WAIT_MS)
+                    page.get_by_text("1 native file(s) validated", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                     u4_pos_in_vp = (
                         _in_viewport_visible(page, "1 native file(s) validated")
                         and _in_viewport_visible(page, "Native file(s) validated and ready to convert")

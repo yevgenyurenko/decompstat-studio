@@ -1,4 +1,4 @@
-# DecompStat Studio (`v0.3.0rc6` — Public Beta Release Candidate)
+# DecompStat Studio (`v0.3.0rc7` — Public Beta Release Candidate)
 
 **DecompStat Studio** is a local, offline-capable scientific workbench for statistical auditing, protocol comparison, rank-stability analysis, and uncertainty-aware 3D molecular visualization of MM/PBSA and MM/GBSA per-residue energy decompositions.
 
@@ -7,7 +7,7 @@ All statistical estimators are delegated verbatim to the published, unmodified *
 > **Relationship to the DecompStat ecosystem**
 > - **`decompstat` (`v1.0.1`, DOI `10.5281/zenodo.23954247`):** Published deterministic Python library and CLI implementing autocorrelation-aware moving-block bootstrap uncertainty, strictly paired protocol comparison, rank stability, and cross-protocol rank agreement.
 > - **`decompstat-mcp` (`v0.1.1`, [GitHub](https://github.com/yevgenyurenko/decompstat-mcp), DOI `10.5281/zenodo.25427271`):** Published Model Context Protocol (MCP) server exposing read-only `decompstat==1.0.1` analysis tools to AI assistants.
-> - **`decompstat-studio` (this package, `v0.3.0rc6`):** Standalone local graphical workbench (`Panel` + `Bokeh` + locally bundled `3Dmol.js`) for direct native AMBER `MMPBSA.py` / `gmx_MMPBSA` per-frame import, interactive exploration, synchronized 3D visualization, and verifiable provenance bundle exports.
+> - **`decompstat-studio` (this package, `v0.3.0rc7`):** Standalone local graphical workbench (`Panel` + `Bokeh` + locally bundled `3Dmol.js`) for direct native AMBER `MMPBSA.py` / `gmx_MMPBSA` per-frame import, interactive exploration, synchronized 3D visualization, and verifiable provenance bundle exports.
 
 ---
 
@@ -44,7 +44,7 @@ Requires **Python 3.11–3.13** (no AMBER, GROMACS, or external database install
 python3 -m venv decompstat-studio-env
 source decompstat-studio-env/bin/activate
 python -m pip install --upgrade pip
-pip install decompstat_studio-0.3.0rc6-py3-none-any.whl
+pip install decompstat_studio-0.3.0rc7-py3-none-any.whl
 ```
 
 **Windows (PowerShell):**
@@ -53,10 +53,10 @@ pip install decompstat_studio-0.3.0rc6-py3-none-any.whl
 py -3 -m venv decompstat-studio-env
 .\decompstat-studio-env\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install decompstat_studio-0.3.0rc6-py3-none-any.whl
+pip install decompstat_studio-0.3.0rc7-py3-none-any.whl
 ```
 
-> `pyproject.toml` pins the exact published scientific backend (`decompstat==1.0.1` via its canonical Zenodo wheel URL), so a standard non-editable `pip install` resolves all scientific dependencies automatically. You may also install from the source archive (`pip install decompstat_studio-0.3.0rc6.tar.gz`).
+> `pyproject.toml` pins the exact published scientific backend (`decompstat==1.0.1` via its canonical Zenodo wheel URL), so a standard non-editable `pip install` resolves all scientific dependencies automatically. You may also install from the source archive (`pip install decompstat_studio-0.3.0rc7.tar.gz`).
 
 ### 2. Launch the local graphical workbench
 

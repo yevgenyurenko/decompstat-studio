@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.3.0rc7] — 2026-12-22
+
+### Fixed (Playwright E2E Observable Synchronization — X5)
+- **X5 (Observable post-run tab & input synchronization across E2E harnesses):** Audited `tests/e2e_playwright_studio.py` and `tests/e2e_phase3d_viewports_and_default_port.py` and replaced remaining raw `.fill()` calls and fixed `wait_for_timeout(500)`/`(600)` post-run tab checks (lines 821–831) with `_fill_and_commit()` and bounded, condition-based `wait_for(timeout=UI_WAIT_MS)` waits on Tab 3 paired comparison (`GB5 − GB2`, `Paired comparison`) and Tab 5 native 3D safeguard (`3D colouring disabled for native MMPBSA.py / gmx_MMPBSA import`), preserving all functional assertions verbatim with zero `src/` logic changes.
+
+---
+
 ## [0.3.0rc6] — 2026-12-21
 
 ### Fixed (Playwright Desktop E2E Harness Synchronization — X4)
