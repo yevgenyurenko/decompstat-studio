@@ -433,7 +433,15 @@ def main() -> None:
                 # Tab 5: Synchronized 3D Viewer
                 page.get_by_text("5. 3D Viewer", exact=False).first.click()
                 _wait_viewer_ready_or_error(page)
-                page.wait_for_timeout(1200)
+                page.wait_for_function(
+                    """() => {
+                        if (!window.__decompstat_mol3d) return false;
+                        const keys = window.__decompstat_mol3d.getColouredKeys();
+                        return keys.length > 0 && keys.some(k => String(k).startsWith('H:'));
+                    }""",
+                    timeout=UI_WAIT_MS,
+                )
+                page.locator(".decompstat-mol3d-legend").first.wait_for(state="visible", timeout=UI_WAIT_MS)
                 legend_text = page.locator(".decompstat-mol3d-legend").first.inner_text()
                 evidence["presentation_audit"]["tab5_numeric_legend_text"] = legend_text
                 evidence["presentation_audit"]["tab5_numeric_legend_ok"] = (
@@ -597,8 +605,9 @@ def main() -> None:
                     "a fresh completed run did not clear the invalidation banner"
                 )
                 page.get_by_text("2. Uncertainty", exact=False).first.click()
-                page.wait_for_timeout(600)
-                assert _tab2_rows(page) > 0, "the fresh run did not repopulate the results table"
+                assert _wait_until(lambda: _tab2_rows(page) > 0, timeout_s=UI_WAIT_MS / 1000.0), (
+                    "the fresh run did not repopulate the results table"
+                )
                 stale_anchor_demo = _tab2_first_row_cell_text(page)
                 assert stale_anchor_demo, "could not read a stale entity anchor after the fresh run"
                 assert _export_disabled(page) is False, "export was not re-enabled for the fresh completed run"
@@ -668,7 +677,10 @@ def main() -> None:
 
                     page.get_by_text("5. 3D Viewer", exact=False).first.click()
                     _wait_viewer_ready_or_error(page)
-                    page.wait_for_timeout(1000)
+                    page.wait_for_function(
+                        "() => window.__decompstat_mol3d && window.__decompstat_mol3d.getColouredKeys().length === 0",
+                        timeout=UI_WAIT_MS,
+                    )
                     ref_info["canvas_stats"] = page.evaluate("() => window.__decompstat_mol3d.getCanvasStats()")
                     # P0-1 / audit F-1: the public Diclofenac-COX2 reference has 23 residue-type
                     # mismatches. The strict mapper must reject them and disable colouring.
@@ -676,7 +688,7 @@ def main() -> None:
                     # only if the status text is not already rendered.
                     if page.get_by_text("Structure Mapping (", exact=False).count() == 0:
                         page.get_by_text("StructureMapper", exact=False).first.click()
-                        page.wait_for_timeout(600)
+                    page.get_by_text("Structure Mapping (", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                     # the innermost match is the bold header; read its parent paragraph for the full text
                     ref_mapping_status = (
                         page.get_by_text("Structure Mapping (", exact=False).first.locator("xpath=..").inner_text()
@@ -727,7 +739,14 @@ def main() -> None:
                 run_analysis(page)
                 page.get_by_text("5. 3D Viewer", exact=False).first.click()
                 _wait_viewer_ready_or_error(page)
-                page.wait_for_timeout(1500)
+                page.wait_for_function(
+                    """() => {
+                        if (!window.__decompstat_mol3d) return false;
+                        const keys = window.__decompstat_mol3d.getColouredKeys();
+                        return keys.length > 0 && keys.every(k => String(k).startsWith('_:'));
+                    }""",
+                    timeout=UI_WAIT_MS,
+                )
                 evidence["blank_chain_demo"] = page.evaluate(
                     """() => {
                         const stats = window.__decompstat_mol3d.getCanvasStats();
@@ -777,15 +796,13 @@ def main() -> None:
                     fp_nat.write_text("\n".join(lns) + "\n", encoding="utf-8")
 
                 page.get_by_text("1. Data & Inventory", exact=False).first.click()
-                page.wait_for_timeout(400)
+                page.get_by_text("Import Native AMBER MMPBSA.py / gmx_MMPBSA", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 page.get_by_text("Import Native AMBER MMPBSA.py / gmx_MMPBSA", exact=False).first.click()
-                page.wait_for_timeout(400)
 
                 # 1. Refusal of real CC-BY averaged-only .dat
                 _fill_and_commit(page.get_by_label("Protocol 1 Native File", exact=False), str(avg_fixture))
                 page.get_by_role("button", name="Detect & Preview Native File(s)").click()
                 page.get_by_text("REFUSED [AVERAGED_ONLY]", exact=False).first.wait_for(timeout=UI_WAIT_MS)
-                page.wait_for_timeout(300)
                 nat_refused_ok = _any_visible(page, "REFUSED [AVERAGED_ONLY]") and _any_visible(page, "-deo")
                 s15 = ss_dir / "15_phase3b_native_refusal_averaged_only.png"
                 _save_screenshot(page, s15)
@@ -797,7 +814,6 @@ def main() -> None:
                 _fill_and_commit(page.get_by_label("Protocol 2 Native File", exact=False), str(nat_gb5))
                 page.get_by_role("button", name="Detect & Preview Native File(s)").click()
                 page.get_by_text("Native file(s) validated and ready to convert", exact=False).first.wait_for(timeout=UI_WAIT_MS)
-                page.wait_for_timeout(300)
                 nat_preview_ok = _any_visible(page, "amber_mmpbsa") and _any_visible(page, "SUPPORTED")
 
                 _fill_and_commit(page.get_by_label("System ID *", exact=False), "NATIVE_E2E")
@@ -809,8 +825,9 @@ def main() -> None:
                 _fill_and_commit(page.get_by_label("Persistent Output Directory", exact=False), str(nat_save_dir))
                 page.get_by_role("button", name="Convert & Load Native Dataset(s)").click()
                 page.get_by_text("Native dataset converted & loaded", exact=False).first.wait_for(timeout=UI_WAIT_MS)
-                page.wait_for_timeout(500)
-                nat_export_disabled_after_load = _export_disabled(page)
+                nat_export_disabled_after_load = _wait_until(
+                    lambda: _export_disabled(page), timeout_s=UI_WAIT_MS / 1000.0
+                )
                 s16 = ss_dir / "16_phase3b_native_two_protocol_import.png"
                 _save_screenshot(page, s16)
                 evidence["screenshots"].append(s16.name)
@@ -835,12 +852,10 @@ def main() -> None:
                 # 4. Export bundle & verify native_import provenance + decompstat==1.0.1 replay!
                 nat_export_root = export_tmp / "native_e2e_exports"
                 page.get_by_text("6. Provenance & Export", exact=False).first.click()
-                page.wait_for_timeout(400)
                 _fill_and_commit(page.get_by_label("Export Output Directory"), str(nat_export_root))
                 _fill_and_commit(page.get_by_label("Bundle Name (optional, non-overwriting)"), "native_e2e_bundle")
                 page.get_by_role("button", name="Export Reproducible Provenance Bundle").click()
                 page.get_by_text("native_e2e_bundle", exact=False).first.wait_for(timeout=UI_WAIT_MS)
-                page.wait_for_timeout(300)
                 s18 = ss_dir / "18_phase3b_native_provenance_export.png"
                 _save_screenshot(page, s18)
                 evidence["screenshots"].append(s18.name)
@@ -874,14 +889,13 @@ def main() -> None:
 
                 # Restore bundled 48-residue Thrombin demo so Live Cancel runs on the standard workload
                 page.get_by_role("button", name="Load Demo (Thrombin 1PPB + PDB)").click()
-                page.get_by_text("thrombin_1ppb_decomp.csv", exact=False).first.wait_for(timeout=15000)
-                page.wait_for_timeout(400)
+                page.get_by_text("thrombin_1ppb_decomp.csv", exact=False).first.wait_for(timeout=UI_WAIT_MS)
 
                 # Live Cancel Test in Sidebar UI (moved AFTER all completed-run stale checks so a
                 # cancelled status can never mask the stale-result invariants).
-                page.get_by_label("Bootstrap Replicates (n_boot)").fill("12000")
+                _fill_and_commit(page.get_by_label("Bootstrap Replicates (n_boot)"), "12000")
                 page.get_by_role("button", name="Run DecompStat Analysis").click()
-                page.get_by_text("Status: running", exact=False).first.wait_for(timeout=15000)
+                page.get_by_text("Status: running", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                 page.wait_for_timeout(900)
                 running_txt = page.locator("p", has_text="UI Heartbeat:").first.inner_text()
                 t_c = time.perf_counter()

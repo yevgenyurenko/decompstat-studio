@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.3.0rc8] — 2026-12-22
+
+### Fixed (Complete E2E Fixed-Delay Audit & Non-Stale 3D Synchronization — X6)
+- **X6 (Non-stale 3D viewer synchronization & full E2E sleep audit):** Replaced the fixed `wait_for_timeout(1500)` at `blank_chain_demo_coloured` (line 730) with an observable `wait_for_function` requiring `getColouredKeys().length > 0 && keys.every(k => k.startsWith('_:'))` (proving the viewer reflects the current blank-chain analysis rather than stale keys), and replaced remaining assertion-gating fixed delays across both `tests/e2e_playwright_studio.py` (demo 3D `H:` check, Tab 2 repopulation, Diclofenac 0-key/StructureMapper check, native import/export invalidation, live-cancel `n_boot` commit) and `tests/e2e_phase3d_viewports_and_default_port.py` (Tab 6/Tab 1/native-card transitions) with bounded condition-based waits. Zero changes to `src/` logic, scientific backend, or functional assertions.
+
+---
+
 ## [0.3.0rc7] — 2026-12-22
 
 ### Fixed (Playwright E2E Observable Synchronization — X5)

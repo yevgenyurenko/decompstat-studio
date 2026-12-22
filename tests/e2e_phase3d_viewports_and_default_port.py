@@ -270,10 +270,10 @@ def main() -> None:
 
                     # Verify Tab 6 is directly clickable without horizontal scroll
                     page.get_by_text("6. Provenance & Export", exact=False).first.click()
-                    page.wait_for_timeout(350)
+                    page.get_by_text("Reproducible Results Export", exact=False).first.wait_for(timeout=UI_WAIT_MS)
                     tab6_clickable = _in_viewport_visible(page, "Reproducible Results Export")
                     page.get_by_text("1. Data & Inventory", exact=False).first.click()
-                    page.wait_for_timeout(350)
+                    page.get_by_text("Import Native AMBER MMPBSA.py / gmx_MMPBSA", exact=False).first.wait_for(timeout=UI_WAIT_MS)
 
                     # U5: Harmonized Protocol terminology in sidebar (pierces Bokeh Shadow DOM)
                     u5_sidebar_ok = (
@@ -285,7 +285,7 @@ def main() -> None:
 
                     # U3 & U4: Expand Native Import card, inspect label geometry & immediate preview visibility
                     page.get_by_text("Import Native AMBER MMPBSA.py / gmx_MMPBSA", exact=False).first.click()
-                    page.wait_for_timeout(450)
+                    page.get_by_label("Protocol 1 Native File", exact=False).wait_for(state="visible", timeout=UI_WAIT_MS)
                     labels_info = page.evaluate(_INSPECT_NATIVE_LABELS_JS)
                     u3_ok = (
                         labels_info["label_count"] == 6

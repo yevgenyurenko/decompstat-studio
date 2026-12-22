@@ -100,8 +100,8 @@ def test_u2_u3_u4_u5_studio_ui_structure_and_terminology() -> None:
 
 
 def test_release_metadata_consistency_and_ci_matrix() -> None:
-    """Verify consistent v0.3.0rc7 version, canonical ORCID, required release docs, and CI matrix."""
-    assert __version__ == "0.3.0rc7"
+    """Verify consistent v0.3.0rc8 version, canonical ORCID, required release docs, and CI matrix."""
+    assert __version__ == "0.3.0rc8"
 
     pyproj = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     m_ver = re.search(r'^version\s*=\s*"([^"]+)"', pyproj, re.MULTILINE)
