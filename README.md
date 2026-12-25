@@ -1,10 +1,8 @@
-# DecompStat Studio (`v0.3.1` — Corrective Maintenance Candidate)
-
-> **v0.3.1 candidate status:** this source tree implements the consolidated corrective maintenance candidate (PRA-01–PRA-07, input integrity, documentation). It is **not yet published**; the public release remains `v0.3.0rc10` (tag `v0.3.0rc10`, DOI `10.5281/zenodo.25544837`) until separate author approval. See `CHANGELOG.md` and `docs/RELEASE_NOTES_v0.3.1.md`.
+# DecompStat Studio (`v0.3.1` — Beta Maintenance Release)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25544837.svg)](https://doi.org/10.5281/zenodo.25544837)
-[![GitHub Release](https://img.shields.io/badge/Release-v0.3.0rc10%20(Beta)-orange)](https://github.com/yevgenyurenko/decompstat-studio/releases/tag/v0.3.0rc10)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25639057.svg)](https://doi.org/10.5281/zenodo.25639057)
+[![GitHub Release](https://img.shields.io/badge/Release-v0.3.1%20(Beta)-orange)](https://github.com/yevgenyurenko/decompstat-studio/releases/tag/v0.3.1)
 
 **DecompStat Studio** is a local, offline-capable scientific workbench for statistical auditing, protocol comparison, rank-stability analysis, and uncertainty-aware 3D molecular visualization of MM/PBSA and MM/GBSA per-residue energy decompositions.
 
@@ -12,19 +10,30 @@ All statistical estimators are delegated verbatim to the published, unmodified *
 
 > ### Download Windows x64 Standalone Installer (No Python, WSL, Admin Rights, or Internet Required)
 >
-> **[Download `DecompStat_Studio_Setup.exe` (v0.3.0rc10, 80.62 MiB)](https://github.com/yevgenyurenko/decompstat-studio/releases/download/v0.3.0rc10/DecompStat_Studio_Setup.exe)** — or browse all release files on the **[v0.3.0rc10 GitHub Release page](https://github.com/yevgenyurenko/decompstat-studio/releases/tag/v0.3.0rc10)** and **[Zenodo Archive (`10.5281/zenodo.25544837`)](https://doi.org/10.5281/zenodo.25544837)**.
+> **[Download `DecompStat_Studio_Setup.exe` (v0.3.1, 80.68 MiB)](https://github.com/yevgenyurenko/decompstat-studio/releases/download/v0.3.1/DecompStat_Studio_Setup.exe)** — or browse all release files on the **[v0.3.1 GitHub Release page](https://github.com/yevgenyurenko/decompstat-studio/releases/tag/v0.3.1)** and **[Zenodo Archive (`10.5281/zenodo.25639057`)](https://doi.org/10.5281/zenodo.25639057)**.
 >
-> - **SHA-256:** `85de9e58c0bdc9a4d81436a5b66b6e9de1a1f59d81cf67733bd385641fd62146`
-> - **SmartScreen note:** This pre-release installer is not code-signed with a commercial Authenticode certificate, so Windows Defender SmartScreen may display an "unknown publisher" prompt. Verify the SHA-256 checksum above before running.
+> - **SHA-256:** `8bafc3fc3f03a18124fa93ca7d532978ec374887902b8eed83704f16fd157c0c` (84,601,217 bytes)
+> - **SmartScreen note:** This beta installer is not code-signed with a commercial Authenticode certificate, so Windows Defender SmartScreen may display an "unknown publisher" prompt. Verify the SHA-256 checksum above before running.
 > - **Installed CLI verification:** Run `DecompStat_Studio_CLI.bat verify <bundle_dir> --replay` from the installation folder to verify exported provenance bundles offline.
 
 ![DecompStat Studio 3D Uncertainty Viewer](docs/screenshots/decompstat_studio_3d_viewer.png)
 *Synchronized residue decomposition table and locally bundled `3Dmol.js` 3D viewer showing simultaneous energy colour and 95% confidence-interval thickness encoding on Thrombin (`1PPB`).*
 
+> ### What's New in `v0.3.1` (25 December 2026)
+> - **Default `gmx_MMPBSA` 1.7.x per-frame import (PRA-04):** Accepts `dec_verbose=1/3` files containing `TDC` + `SDC` + `BDC` blocks, importing only the printed binding `DELTAS` TDC values and reporting all blocks found/used in preview and provenance.
+> - **Input integrity safeguards:** Rejects truncated or section-inconsistent native files and refuses to overwrite or alias original inputs even with `--overwrite`.
+> - **Self-contained native-import bundles (PRA-03):** Exported bundles retain the compressed canonical CSV and metadata so `decompstat-studio verify <bundle> --replay` works after temporary inputs are removed.
+> - **Corrected paired 3D mode (PRA-01, PRA-02):** "Protocol difference in residue energy" mode uses paired 95% interval widths with its own scale and preserves missing values as empty/no-data.
+> - **Rank stability caveat and warning (PRA-07):** Warns when a top-k residue has per-residue inefficiency `g` ≥ 2× the aggregate `g` used for rank resampling; intervals are labelled as nominal bootstrap quantiles.
+> - **Known limitations (non-blocking):**
+>   - **R-1:** A native TDC-only file truncated inside its final numeric value can sometimes remain syntactically valid.
+>   - **R-2:** Native bundle convenience replay scripts may require explicit input and metadata filenames when the bundled canonical CSV is compressed. The supported recommended method remains: `decompstat-studio verify <bundle> --replay`.
+>   - **R-3:** The molecular viewer may occasionally become blank. Click **Reset View** to restore the structure if this occurs. Observed during manual Firefox/Windows acceptance; subsequent residue selection did not reproduce it. Root cause remains unconfirmed.
+
 > **Relationship to the DecompStat ecosystem**
 > - **`decompstat` (`v1.0.1`, DOI `10.5281/zenodo.23954247`):** Published deterministic Python library and CLI implementing autocorrelation-aware moving-block bootstrap uncertainty, strictly paired protocol comparison, rank stability, and cross-protocol rank agreement.
 > - **`decompstat-mcp` (`v0.1.1`, [GitHub](https://github.com/yevgenyurenko/decompstat-mcp), DOI `10.5281/zenodo.25427271`):** Published Model Context Protocol (MCP) server exposing read-only `decompstat==1.0.1` analysis tools to AI assistants.
-> - **`decompstat-studio` (this package, `v0.3.0rc10`, DOI `10.5281/zenodo.25544837`):** Standalone local graphical workbench (`Panel` + `Bokeh` + locally bundled `3Dmol.js`) for direct native AMBER `MMPBSA.py` / `gmx_MMPBSA` per-frame import, interactive exploration, synchronized 3D visualization, and verifiable provenance bundle exports.
+> - **`decompstat-studio` (this package, `v0.3.1`, DOI `10.5281/zenodo.25639057`):** Standalone local graphical workbench (`Panel` + `Bokeh` + locally bundled `3Dmol.js`) for direct native AMBER `MMPBSA.py` / `gmx_MMPBSA` per-frame import, interactive exploration, synchronized 3D visualization, and verifiable provenance bundle exports.
 
 ---
 
@@ -190,4 +199,4 @@ Set `STUDIO_REQUIRE_PUBLIC_REF=1` together with `STUDIO_REF_DICLO_CSV`, `STUDIO_
 
 - **License:** MIT (`LICENSE`). Third-party software notices and exact `3Dmol.js` BSD-3-Clause provenance are in `THIRD_PARTY_NOTICES.md`.
 - **Citation metadata:** `CITATION.cff` (Author: Yevgen Yurenko, ORCID [`0009-0003-9252-4791`](https://orcid.org/0009-0003-9252-4791)).
-- **Zenodo Software Archive (`v0.3.0rc10`):** Version DOI [`10.5281/zenodo.25544837`](https://doi.org/10.5281/zenodo.25544837) | Concept DOI [`10.5281/zenodo.25544836`](https://doi.org/10.5281/zenodo.25544836).
+- **Zenodo Software Archive (`v0.3.1`):** Version DOI [`10.5281/zenodo.25639057`](https://doi.org/10.5281/zenodo.25639057) | Concept DOI [`10.5281/zenodo.25544836`](https://doi.org/10.5281/zenodo.25544836).
