@@ -13,7 +13,7 @@ param(
     [string]$RepoRoot,
     [Parameter(Mandatory = $true)]
     [string]$WorkDir,
-    [string]$AppVersion = "0.3.0rc10",
+    [string]$AppVersion = "0.3.1",
     [string]$PythonMinor = "3.12"
 )
 
@@ -112,6 +112,12 @@ if (Test-Path $pyLic) {
 }
 New-Item -ItemType Directory -Path (Join-Path $stageDir "docs"), (Join-Path $stageDir "examples\thrombin_1ppb") -Force | Out-Null
 Copy-Item (Join-Path $RepoRoot "docs\USER_GUIDE.md") (Join-Path $stageDir "docs\USER_GUIDE.md") -Force
+if (Test-Path (Join-Path $RepoRoot "docs\NATIVE_IMPORT_QUICKSTART.md")) {
+    Copy-Item (Join-Path $RepoRoot "docs\NATIVE_IMPORT_QUICKSTART.md") (Join-Path $stageDir "docs\NATIVE_IMPORT_QUICKSTART.md") -Force
+}
+if (Test-Path (Join-Path $RepoRoot "docs\RELEASE_NOTES_v0.3.1.md")) {
+    Copy-Item (Join-Path $RepoRoot "docs\RELEASE_NOTES_v0.3.1.md") (Join-Path $stageDir "docs\RELEASE_NOTES_v0.3.1.md") -Force
+}
 Copy-Item (Join-Path $RepoRoot "examples\thrombin_1ppb\*") (Join-Path $stageDir "examples\thrombin_1ppb\") -Force
 
 @"

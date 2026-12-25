@@ -1,6 +1,7 @@
 """Spawn-isolated ComputeJobManager wrapping unmodified decompstat==1.0.1 with Guardrail #2 & #3."""
 from __future__ import annotations
 
+import math
 import multiprocessing as mp
 import pathlib
 import queue
@@ -380,6 +381,54 @@ def run_analysis_sync(req: AnalysisRequest, emit_progress=None) -> dict[str, Any
         entity_label=[entity_label(a, b) for a, b in zip(rs_df["res_1"], rs_df["res_2"])],
     )
 
+    # PRA-07 diagnostic (v0.3.1): the backend takes one block length from the per-snapshot mean
+    # energy over all residues. If a top-k residue's own statistical inefficiency g is at least
+    # twice the aggregate g used for rank resampling, its nominal rank interval can be too narrow.
+    rank_g_diagnostic: dict[str, Any] = {
+        "aggregate_g": None,
+        "threshold_multiplier": 2.0,
+        "top_k": int(req.top_k),
+        "flagged": [],
+        "warning": "",
+    }
+    if not rs_df.empty and "g" in rs_df.columns:
+        aggregate_g = float(rs_df["g"].iloc[0])
+        rank_g_diagnostic["aggregate_g"] = aggregate_g
+        per_entity_g = {
+            (str(r["res_1"]), str(r["res_2"])): float(r["g"]) for r in unc_rows
+        }
+        flagged: list[dict[str, Any]] = []
+        if aggregate_g > 0:
+            top_rs = rs_df[rs_df["point_rank"] <= int(req.top_k)]
+            for _, r in top_rs.iterrows():
+                key_pair = (str(r["res_1"]), str(r["res_2"]))
+                ent_g = per_entity_g.get(key_pair)
+                if ent_g is not None and math.isfinite(ent_g) and ent_g >= 2.0 * aggregate_g:
+                    flagged.append(
+                        {
+                            "res_1": key_pair[0],
+                            "res_2": key_pair[1],
+                            "entity_g": ent_g,
+                            "point_rank": int(r["point_rank"]),
+                            "ratio_to_aggregate_g": ent_g / aggregate_g,
+                        }
+                    )
+        if flagged:
+            flagged.sort(key=lambda d: d["ratio_to_aggregate_g"], reverse=True)
+            examples = ", ".join(
+                f"{d['res_1']} (g={d['entity_g']:.2f}, rank g={aggregate_g:.2f})" for d in flagged[:5]
+            )
+            warn_txt = (
+                f"Rank-stability diagnostic: {len(flagged)} top-{req.top_k} residue(s) have a per-residue "
+                f"statistical inefficiency g at least twice the aggregate g={aggregate_g:.2f} used for rank "
+                f"resampling (>= {2.0 * aggregate_g:.2f}); examples: {examples}. Nominal 95% rank intervals for "
+                "these residues may be substantially too narrow because the shared block length underestimates "
+                "their autocorrelation; the intervals are nominal bootstrap quantiles, not calibrated coverage."
+            )
+            rank_g_diagnostic["flagged"] = flagged
+            rank_g_diagnostic["warning"] = warn_txt
+            analysis_warnings.append(warn_txt)
+
     # 3. Optional Paired Protocol Comparison & Rank Agreement when target_method is selected
     paired_records: list[dict[str, Any]] = []
     paired_overlap: dict[str, int] = {}
@@ -454,6 +503,8 @@ def run_analysis_sync(req: AnalysisRequest, emit_progress=None) -> dict[str, Any
         "request": {
             "data_basename": pathlib.Path(req.data_path).name,
             "meta_basename": pathlib.Path(req.meta_path).name,
+            "data_path": str(req.data_path),
+            "meta_path": str(req.meta_path),
             "data_sha256": handle.data_sha256,
             "meta_sha256": handle.meta_sha256,
             "system_id": req.system_id,
@@ -478,6 +529,7 @@ def run_analysis_sync(req: AnalysisRequest, emit_progress=None) -> dict[str, Any
         "rank_agreement": rank_agreement_res,
         "scatter_records": scatter_records,
         "trace_map": trace_map,
+        "rank_g_diagnostic": rank_g_diagnostic,
     }
 
 

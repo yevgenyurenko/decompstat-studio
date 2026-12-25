@@ -40,8 +40,17 @@ def entity_key(res_1: object, res_2: object) -> str:
     return f"{_escape_part(res_1)}{KEY_SEPARATOR}{_escape_part(res_2)}"
 
 
+PARTNER_SENTINEL = "DECOMP_PARTNER_ALL"
+
+
 def entity_label(res_1: object, res_2: object) -> str:
-    """Human-readable axis/legend label for an entity pair."""
+    """Human-readable axis/legend label for an entity pair.
+
+    The ``DECOMP_PARTNER_ALL`` sentinel used by native imports is hidden so that labels do not
+    repeat it on every row (v0.3.1 PRA-14 wording correction); pairwise labels are unchanged.
+    """
+    if str(res_2) == PARTNER_SENTINEL:
+        return f"{res_1}"
     return f"{res_1}{LABEL_SEPARATOR}{res_2}"
 
 

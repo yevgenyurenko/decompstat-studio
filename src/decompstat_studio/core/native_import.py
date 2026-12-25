@@ -82,7 +82,7 @@ _EXPECTED_PAIRWISE_PREFIXES = (
 )
 
 _TITLE_RE = re.compile(
-    r"^(generalized born|poisson boltzmann|3d-rism|rism)\s+decomposition\s+energies$",
+    r"^(generalized born(?:\s*\(r6\))?|poisson boltzmann|3d-rism|rism)\s+decomposition\s+energies\b.*$",
     re.IGNORECASE,
 )
 _MUTANT_RE = re.compile(r"\b(mutant|alanine\s+scanning|delta\s+delta)\b", re.IGNORECASE)
@@ -151,6 +151,9 @@ class DetectedNativeFormat:
     component_sum_tolerance: float = 0.0
     precision_note: str = ""
     skipped_sections: list[str] = field(default_factory=list)
+    blocks_found: list[str] = field(default_factory=list)
+    block_used: str = ""
+    blocks_unused: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     error_code: str = ""
     error_message: str = ""
@@ -179,6 +182,9 @@ class DetectedNativeFormat:
             "component_sum_tolerance": float(self.component_sum_tolerance),
             "precision_note": self.precision_note,
             "skipped_sections": list(self.skipped_sections),
+            "blocks_found": list(self.blocks_found),
+            "block_used": self.block_used,
+            "blocks_unused": list(self.blocks_unused),
             "warnings": list(self.warnings),
             "error_code": self.error_code,
             "error_message": self.error_message,
@@ -374,6 +380,87 @@ def _looks_ascii_or_tab(text: str) -> tuple[bool, str]:
     return False, ""
 
 
+_BLOCK_MARKER_TOKENS = ("TDC", "SDC", "BDC")
+_BLOCK_SEQ_SEP = "\x1f"
+
+
+@dataclass
+class _BlockState:
+    """Per-block structural state collected during the section-aware parse (v0.3.1 / PRA-04)."""
+
+    kind: str  # TDC | SDC | BDC
+    section: str  # complex | receptor | ligand | deltas | preamble
+    producer: str = "unknown"
+    header: tuple[str, ...] | None = None
+    has_location_col: bool = False
+    awaiting_header: bool = True
+    active: bool = False
+    aborted: bool = False
+    n_rows: int = 0
+    frames_order: list[int] = field(default_factory=list)
+    frames_set: set[int] = field(default_factory=set)
+    current_frame: int | None = None
+    current_frame_entities: list[str] = field(default_factory=list)
+    current_frame_entities_set: set[str] = field(default_factory=set)
+    expected_entities: list[str] | None = None
+    expected_entities_set: set[str] | None = None
+    max_comp_diff: float = 0.0
+    two_decimal_all: bool = True
+    sample_residues: list[str] = field(default_factory=list)
+    totals: list[float] = field(default_factory=list)
+    seq_hash: Any = None
+
+    def __post_init__(self) -> None:
+        self.seq_hash = hashlib.sha256()
+
+
+class _ParseRefusal(Exception):
+    """Internal control-flow exception carrying a fail-closed refusal produced during parsing."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        remediation: str,
+        *,
+        producer: str = "unknown",
+        format_shape: str = "",
+        kind: str = "invalid",
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.remediation = remediation
+        self.producer = producer
+        self.format_shape = format_shape
+        self.kind = kind
+
+
+def _block_frame_error(block: _BlockState) -> None:
+    """Validate rectangular residue coverage of the frame that just ended inside ``block``."""
+    if block.current_frame is None:
+        return
+    if block.expected_entities is None:
+        block.expected_entities = list(block.current_frame_entities)
+        block.expected_entities_set = set(block.current_frame_entities)
+        return
+    if block.current_frame_entities_set != block.expected_entities_set:
+        expected_set = block.expected_entities_set or set()
+        missing = sorted(expected_set - block.current_frame_entities_set)[:5]
+        extra = sorted(block.current_frame_entities_set - expected_set)[:5]
+        raise _ParseRefusal(
+            "INCOMPLETE_RECTANGULAR_COVERAGE",
+            (
+                f"Frame {block.current_frame} of the {block.section}: {block.kind} block does not match the residue set "
+                f"of its first frame (expected {len(block.expected_entities)} entities, got "
+                f"{len(block.current_frame_entities)}; missing={missing}, extra={extra})."
+            ),
+            "Re-export a complete, non-truncated -deo per-frame CSV file.",
+            producer=block.producer,
+            format_shape="incomplete_frame_coverage",
+        )
+
+
 def _parse_and_validate_text(
     text: str,
     *,
@@ -382,7 +469,14 @@ def _parse_and_validate_text(
     raw_size: int,
     collect_rows: bool,
 ) -> tuple[DetectedNativeFormat, list[tuple[int, str, float, str]]]:
-    """Core single-pass streaming logical-CSV parser and full-file validator."""
+    """Core single-pass section-aware streaming logical-CSV parser and full-file validator.
+
+    v0.3.1 (PRA-04): every decomposition block (TDC / SDC / BDC) in every section (Complex, Receptor,
+    Ligand, DELTAS) is parsed and structurally validated. Only the binding ``DELTAS`` TDC block is
+    imported. SDC/BDC blocks are never used to reconstruct TDC (printed TDC values are preserved
+    verbatim), and frame coverage is compared across all native sections using the actual frame
+    identifiers (never assuming consecutive frame numbers).
+    """
     base_kwargs = {
         "source_basename": basename,
         "source_sha256": raw_sha256,
@@ -440,7 +534,10 @@ def _parse_and_validate_text(
                 producer="unknown",
                 format_shape=ascii_desc,
                 message=f"Unsupported layout detected ({ascii_desc}); only comma-separated per-frame -deo CSV is supported.",
-                remediation="Re-run MMPBSA.py or gmx_MMPBSA with `-deo FINAL_DECOMP_MMPBSA.csv` and `dec_verbose=0`.",
+                remediation=(
+                    "Re-run MMPBSA.py with `-deo FINAL_DECOMP_MMPBSA.csv` and `dec_verbose=0`. For gmx_MMPBSA 1.7.x, "
+                    "set `dec_verbose = 0` in `_GMXMMPBSA_info` and run `gmx_MMPBSA --rewrite-output` (see User Guide)."
+                ),
             ),
             [],
         )
@@ -450,62 +547,46 @@ def _parse_and_validate_text(
 
     title_blocks: list[str] = []
     mutant_detected = False
-    sdc_bdc_markers: list[str] = []
     averaged_markers: list[str] = []
     pairwise_detected = False
     non_deltas_sections: list[str] = []
     deltas_count = 0
     tdc_in_deltas_count = 0
+    duplicate_block_markers: list[str] = []
+    unknown_block_markers: list[str] = []
 
     current_section: str = "preamble"  # preamble | complex | receptor | ligand | deltas
-    in_deltas_tdc_table = False
-    awaiting_deltas_header = False
-    active_header: tuple[str, ...] | None = None
-    active_producer: str = "unknown"
-    has_location_col = False
-
-    # Per-frame rectangularity & ordering state
-    seen_frames_order: list[int] = []
-    seen_frames_set: set[int] = set()
-    current_frame: int | None = None
-    current_frame_entities: list[str] = []
-    current_frame_entities_set: set[str] = set()
-    expected_entities: list[str] | None = None
-    expected_entities_set: set[str] | None = None
+    sections_order: list[str] = []
+    blocks_by_section: dict[str, list[_BlockState]] = {}
+    current_block: _BlockState | None = None
+    deltas_tdc_block: _BlockState | None = None
 
     collected_rows: list[tuple[int, str, float, str]] = []
     total_rows = 0
-    max_comp_diff = 0.0
-    sample_residues: list[str] = []
-    two_decimal_all = True
     warnings_list: list[str] = []
 
-    def _finalize_frame() -> DetectedNativeFormat | None:
-        nonlocal expected_entities, expected_entities_set
-        if current_frame is None:
-            return None
-        if expected_entities is None:
-            expected_entities = list(current_frame_entities)
-            expected_entities_set = set(current_frame_entities)
-        else:
-            if current_frame_entities_set != expected_entities_set:
-                missing = sorted((expected_entities_set or set()) - current_frame_entities_set)[:5]
-                extra = sorted(current_frame_entities_set - (expected_entities_set or set()))[:5]
-                return _refuse(
-                    code="INCOMPLETE_RECTANGULAR_COVERAGE",
-                    kind="invalid",
-                    producer=active_producer,
-                    format_shape="incomplete_frame_coverage",
-                    message=(
-                        f"Frame {current_frame} does not match the residue set of frame {seen_frames_order[0]} "
-                        f"(expected {len(expected_entities)} entities, got {len(current_frame_entities)}; "
-                        f"missing={missing}, extra={extra})."
-                    ),
-                    remediation="Re-export a complete, non-truncated -deo per-frame CSV file.",
-                    energy_family=title_blocks[0] if title_blocks else "unknown",
-                    skipped_sections=non_deltas_sections,
-                )
-        return None
+    def _close_current_block(*, check_frames: bool = True) -> None:
+        nonlocal current_block
+        if current_block is not None and current_block.active and check_frames:
+            _block_frame_error(current_block)
+        if current_block is not None:
+            current_block.active = False
+        current_block = None
+
+    def _register_block(kind: str, section: str, rec_idx: int) -> _BlockState:
+        nonlocal current_block, tdc_in_deltas_count, deltas_tdc_block
+        _close_current_block()
+        blk = _BlockState(kind=kind, section=section)
+        existing = blocks_by_section.setdefault(section, [])
+        if any(b.kind == kind for b in existing):
+            duplicate_block_markers.append(f"{section}: duplicate {kind} block at record {rec_idx}")
+        existing.append(blk)
+        current_block = blk
+        if section == "deltas" and kind == "TDC":
+            tdc_in_deltas_count += 1
+            if deltas_tdc_block is None:
+                deltas_tdc_block = blk
+        return blk
 
     try:
         for rec_idx, raw_row in enumerate(reader, start=1):
@@ -514,191 +595,178 @@ def _parse_and_validate_text(
 
             norm_row = [_norm_cell(c) for c in raw_row]
             joined = " ".join(c for c in norm_row if c)
+            first_norm = norm_row[0]
 
             # 1. Detect mutant / alanine-scanning markers anywhere in the file
-            if _MUTANT_RE.search(joined) and not norm_row[0].lstrip("-").isdigit():
+            if _MUTANT_RE.search(joined) and not first_norm.lstrip("-").isdigit():
                 mutant_detected = True
 
             # 2. Detect title blocks anywhere (multiple title blocks or mixed GB+PB => refuse)
             if len(raw_row) == 1 and _TITLE_RE.match(norm_row[0]):
                 title_blocks.append(raw_row[0].strip())
-                if in_deltas_tdc_table:
-                    err = _finalize_frame()
-                    if err is not None:
-                        return err, []
-                    in_deltas_tdc_table = False
+                _close_current_block()
                 current_section = "preamble"
-                awaiting_deltas_header = False
                 continue
 
             # 3. Detect averaged-summary subheaders (Avg., Std. Dev., Block SEM, etc.) anywhere
             if any(tok in _AVERAGED_HEADER_TOKENS for tok in norm_row):
                 averaged_markers.append(",".join(c.strip() for c in raw_row[:6]))
+                if current_block is not None and current_block.awaiting_header:
+                    current_block.aborted = True
+                    current_block.awaiting_header = False
+                    current_block = None
                 continue
 
             # 4. Detect major section headers (Complex:, Receptor:, Ligand:, DELTAS:)
-            first_norm = norm_row[0]
             if len(raw_row) == 1 and first_norm in ("complex:", "receptor:", "ligand:"):
-                if in_deltas_tdc_table:
-                    err = _finalize_frame()
-                    if err is not None:
-                        return err, []
-                    in_deltas_tdc_table = False
+                _close_current_block()
                 current_section = first_norm.rstrip(":")
                 non_deltas_sections.append(raw_row[0].strip())
-                awaiting_deltas_header = False
+                if current_section not in sections_order:
+                    sections_order.append(current_section)
+                blocks_by_section.setdefault(current_section, [])
                 continue
 
             if len(raw_row) == 1 and first_norm == "deltas:":
-                if in_deltas_tdc_table:
-                    err = _finalize_frame()
-                    if err is not None:
-                        return err, []
-                    in_deltas_tdc_table = False
+                _close_current_block()
                 deltas_count += 1
                 current_section = "deltas"
-                awaiting_deltas_header = False
+                if "deltas" not in sections_order:
+                    sections_order.append("deltas")
+                blocks_by_section.setdefault("deltas", [])
                 continue
 
-            # 5. Detect Sidechain (SDC) / Backbone (BDC) blocks anywhere in the file
-            if _SDC_BDC_RE.search(joined) and not first_norm.lstrip("-").isdigit():
-                sdc_bdc_markers.append(" ".join(c.strip() for c in raw_row if c.strip()))
-                if in_deltas_tdc_table:
-                    err = _finalize_frame()
-                    if err is not None:
-                        return err, []
-                    in_deltas_tdc_table = False
-                awaiting_deltas_header = False
-                continue
-
-            # 6. Detect TDC / Total Energy Decomposition sub-section headers
+            # 5. Detect TDC / SDC / BDC block markers (section-scoped; block kind tracked per section)
             is_delta_tdc = (
                 len(raw_row) == 2 and first_norm == "delta" and bool(_TDC_RE.match(norm_row[1]))
             ) or (len(raw_row) == 1 and bool(_TDC_RE.match(first_norm)))
             if is_delta_tdc:
-                if current_section == "deltas":
-                    if in_deltas_tdc_table:
-                        err = _finalize_frame()
-                        if err is not None:
-                            return err, []
-                        in_deltas_tdc_table = False
-                    tdc_in_deltas_count += 1
-                    awaiting_deltas_header = True
+                _register_block("TDC", current_section, rec_idx)
+                continue
+            if _SDC_BDC_RE.search(joined) and not first_norm.lstrip("-").isdigit():
+                marker_kind = "SDC" if re.search(r"sidechain|\(sdc\)", joined) else "BDC"
+                _register_block(marker_kind, current_section, rec_idx)
                 continue
 
-            # 7. Detect table column headers (`Frame #, ...` or pairwise / averaged headers)
+            # 6. Detect table column headers (`Frame #, ...` or pairwise / averaged headers)
             if first_norm == "frame #":
                 hdr_tuple = tuple(norm_row)
                 if len(hdr_tuple) >= 3 and hdr_tuple[:3] == _EXPECTED_PAIRWISE_PREFIXES[0]:
                     pairwise_detected = True
-                    in_deltas_tdc_table = False
-                    awaiting_deltas_header = False
+                    _close_current_block()
                     continue
 
-                if current_section == "deltas":
-                    # Do NOT re-enter TDC row collection for SDC/BDC or a second DELTAS/TDC block;
-                    # let full-file scanning finish so post-EOF emits UNSUPPORTED_SDC_BDC / UNSUPPORTED_MULTI_BLOCK.
-                    if sdc_bdc_markers or deltas_count > 1 or tdc_in_deltas_count > 1 or not awaiting_deltas_header:
-                        in_deltas_tdc_table = False
-                        awaiting_deltas_header = False
-                        continue
-                    if hdr_tuple == _EXPECTED_AMBER_DELTAS_HEADER:
-                        active_header = hdr_tuple
-                        active_producer = "amber_mmpbsa"
-                        has_location_col = True
-                        in_deltas_tdc_table = True
-                        awaiting_deltas_header = False
-                        continue
-                    if hdr_tuple == _EXPECTED_GMX_DELTAS_HEADER:
-                        active_header = hdr_tuple
-                        # Producer confirmed on first data row (gmx `R:chain:name:num` vs AMBER missing Location!)
-                        active_producer = "gmx_mmpbsa"
-                        has_location_col = False
-                        in_deltas_tdc_table = True
-                        awaiting_deltas_header = False
-                        continue
-                    return (
-                        _refuse(
-                            code="INVALID_HEADER",
-                            kind="invalid",
+                if current_block is None or not current_block.awaiting_header:
+                    continue
+
+                blk = current_block
+                expected_amber = hdr_tuple == _EXPECTED_AMBER_DELTAS_HEADER
+                expected_gmx = hdr_tuple == _EXPECTED_GMX_DELTAS_HEADER
+                if blk.section == "deltas" and blk.kind == "TDC":
+                    if expected_amber:
+                        blk.producer = "amber_mmpbsa"
+                        blk.has_location_col = True
+                    elif expected_gmx:
+                        blk.producer = "gmx_mmpbsa"
+                        blk.has_location_col = False
+                    else:
+                        raise _ParseRefusal(
+                            "INVALID_HEADER",
+                            (
+                                f"Unsupported DELTAS per-frame header at record {rec_idx}: {raw_row!r}. "
+                                "Expected AMBER (Frame #,Residue,Location,...,TOTAL) or gmx_MMPBSA "
+                                "(Frame #,Residue,...,TOTAL)."
+                            ),
+                            "Verify the file is a per-residue (idecomp=1/2) MMPBSA.py or gmx_MMPBSA -deo CSV.",
                             producer="unknown",
                             format_shape="unexpected_deltas_header",
-                            message=(
-                                f"Unsupported DELTAS per-frame header at record {rec_idx}: {raw_row!r}. "
-                                "Expected AMBER (Frame #,Residue,Location,...,TOTAL) or gmx_MMPBSA (Frame #,Residue,...,TOTAL)."
+                        )
+
+                else:
+                    if expected_amber:
+                        blk.has_location_col = True
+                        if blk.producer == "unknown" and blk.section == "deltas":
+                            blk.producer = "amber_mmpbsa"
+                    elif expected_gmx:
+                        blk.has_location_col = False
+                    else:
+                        raise _ParseRefusal(
+                            "INVALID_HEADER",
+                            (
+                                f"Unsupported {blk.section}: {blk.kind} per-frame header at record {rec_idx}: "
+                                f"{raw_row!r}."
                             ),
-                            remediation="Verify the file is a per-residue (idecomp=1/2) MMPBSA.py or gmx_MMPBSA -deo CSV.",
-                            energy_family=title_blocks[0] if title_blocks else "unknown",
-                            skipped_sections=non_deltas_sections,
-                        ),
-                        [],
-                    )
+                            "Verify the file is an unmodified per-residue MMPBSA.py or gmx_MMPBSA per-frame CSV.",
+                            producer=blk.producer,
+                            format_shape="unexpected_block_header",
+                        )
+                blk.header = hdr_tuple
+                blk.awaiting_header = False
+                blk.active = True
                 continue
 
             if len(norm_row) >= 2 and tuple(norm_row[:2]) == _EXPECTED_PAIRWISE_PREFIXES[1]:
                 pairwise_detected = True
-                awaiting_deltas_header = False
+                _close_current_block()
                 continue
 
-            # Averaged-only summary table header inside DELTAS (`Residue,Location,Internal,,,...` or `Residue,Internal,...`)
-            if current_section == "deltas" and awaiting_deltas_header and first_norm == "residue":
-                awaiting_deltas_header = False
+            # Averaged-only summary table header inside an awaited block (e.g. `Residue,Internal,...`)
+            if current_block is not None and current_block.awaiting_header and first_norm == "residue":
+                current_block.aborted = True
+                current_block.awaiting_header = False
+                current_block = None
                 continue
 
-            # 8. Data rows inside DELTAS TDC table
-            if in_deltas_tdc_table:
-                expected_len = len(active_header or ())
+            # 7. Unexpected row immediately after a block marker (missing column header)
+            if current_block is not None and current_block.awaiting_header:
+                raise _ParseRefusal(
+                    "INVALID_HEADER",
+                    (
+                        f"Expected 'Frame #' header after the {current_block.kind} marker in section "
+                        f"{current_block.section!r}, found {raw_row!r} at record {rec_idx}."
+                    ),
+                    "If this is an averaged-only summary file, re-run MMPBSA.py or gmx_MMPBSA with `-deo FINAL_DECOMP_MMPBSA.csv`.",
+                    producer=current_block.producer,
+                    format_shape="missing_frame_header_after_block_marker",
+                )
+
+            # 8. Data rows inside an active block
+            if current_block is not None and current_block.active:
+                blk = current_block
+                expected_len = len(blk.header or ())
                 if len(raw_row) != expected_len:
-                    return (
-                        _refuse(
-                            code="MALFORMED_ROW",
-                            kind="invalid",
-                            producer=active_producer,
-                            format_shape="truncated_or_extra_columns",
-                            message=(
-                                f"Malformed DELTAS row at record {rec_idx}: expected {expected_len} columns, "
-                                f"got {len(raw_row)}."
-                            ),
-                            remediation="Check whether the native per-frame CSV was truncated or corrupted.",
-                            energy_family=title_blocks[0] if title_blocks else "unknown",
-                            skipped_sections=non_deltas_sections,
+                    raise _ParseRefusal(
+                        "MALFORMED_ROW",
+                        (
+                            f"Malformed {blk.section}: {blk.kind} row at record {rec_idx}: expected {expected_len} "
+                            f"columns, got {len(raw_row)}."
                         ),
-                        [],
+                        "Check whether the native per-frame CSV was truncated or corrupted.",
+                        producer=blk.producer,
+                        format_shape="truncated_or_extra_columns",
                     )
 
                 raw_frame = raw_row[0].strip()
                 if not re.match(r"^-?\d+$", raw_frame):
-                    return (
-                        _refuse(
-                            code="INVALID_FRAME_INDEX",
-                            kind="invalid",
-                            producer=active_producer,
-                            format_shape="non_integer_frame",
-                            message=f"Non-integer Frame # value {raw_frame!r} at record {rec_idx}.",
-                            remediation="Verify that the DELTAS table contains only valid per-frame integer rows.",
-                            energy_family=title_blocks[0] if title_blocks else "unknown",
-                            skipped_sections=non_deltas_sections,
-                        ),
-                        [],
+                    raise _ParseRefusal(
+                        "INVALID_FRAME_INDEX",
+                        f"Non-integer Frame # value {raw_frame!r} at record {rec_idx} ({blk.section}: {blk.kind}).",
+                        "Verify that the block contains only valid per-frame integer rows.",
+                        producer=blk.producer,
+                        format_shape="non_integer_frame",
                     )
                 frame_id = int(raw_frame)
                 if frame_id < 0:
-                    return (
-                        _refuse(
-                            code="INVALID_FRAME_INDEX",
-                            kind="invalid",
-                            producer=active_producer,
-                            format_shape="negative_frame",
-                            message=f"Negative Frame # value {frame_id} at record {rec_idx}.",
-                            remediation="Native Frame # values must be non-negative integers.",
-                            energy_family=title_blocks[0] if title_blocks else "unknown",
-                            skipped_sections=non_deltas_sections,
-                        ),
-                        [],
+                    raise _ParseRefusal(
+                        "INVALID_FRAME_INDEX",
+                        f"Negative Frame # value {frame_id} at record {rec_idx} ({blk.section}: {blk.kind}).",
+                        "Native Frame # values must be non-negative integers.",
+                        producer=blk.producer,
+                        format_shape="negative_frame",
                     )
 
                 # Extract verbatim residue token (trim outer whitespace only; NEVER alter internal spacing/colons)
-                if has_location_col:
+                if blk.has_location_col:
                     res_token = raw_row[2].strip()
                     comp_strs = raw_row[3:8]
                     raw_total_str = raw_row[8].strip()
@@ -708,188 +776,180 @@ def _parse_and_validate_text(
                     raw_total_str = raw_row[7].strip()
 
                 if not res_token or res_token.lower() in _MISSING_SENTINELS or "\n" in res_token or "\r" in res_token:
-                    return (
-                        _refuse(
-                            code="AMBIGUOUS_RESIDUE_IDENTITY",
-                            kind="invalid",
-                            producer=active_producer,
-                            format_shape="missing_or_sentinel_residue",
-                            message=f"Empty, sentinel, or malformed residue identifier {res_token!r} at record {rec_idx}.",
-                            remediation="Verify that every DELTAS row carries a valid AMBER Location or gmx_MMPBSA residue token.",
-                            energy_family=title_blocks[0] if title_blocks else "unknown",
-                            skipped_sections=non_deltas_sections,
-                        ),
-                        [],
+                    raise _ParseRefusal(
+                        "AMBIGUOUS_RESIDUE_IDENTITY",
+                        f"Empty, sentinel, or malformed residue identifier {res_token!r} at record {rec_idx}.",
+                        "Verify that every row carries a valid AMBER Location or gmx_MMPBSA residue token.",
+                        producer=blk.producer,
+                        format_shape="missing_or_sentinel_residue",
                     )
 
-                # Strict producer-specific residue-token identity check
-                if has_location_col:
-                    if not _AMBER_LOCATION_RE.match(res_token):
-                        return (
-                            _refuse(
-                                code="AMBIGUOUS_RESIDUE_IDENTITY",
-                                kind="invalid",
-                                producer="amber_mmpbsa",
-                                format_shape="unknown_amber_location_token",
-                                message=(
+                is_strict_deltas_tdc = blk.section == "deltas" and blk.kind == "TDC"
+                if is_strict_deltas_tdc:
+                    if blk.has_location_col:
+                        if not _AMBER_LOCATION_RE.match(res_token):
+                            raise _ParseRefusal(
+                                "AMBIGUOUS_RESIDUE_IDENTITY",
+                                (
                                     f"Unrecognized AMBER Location token {res_token!r} at record {rec_idx}. "
                                     "Expected '<R|L> <RESNAME> <RESNUM>' (e.g., 'R ALA   1')."
                                 ),
-                                remediation="Provide a standard AMBER MMPBSA.py per-residue DELTAS CSV with valid Location tokens.",
-                                energy_family=title_blocks[0] if title_blocks else "unknown",
-                                skipped_sections=non_deltas_sections,
+                                "Provide a standard AMBER MMPBSA.py per-residue DELTAS CSV with valid Location tokens.",
+                                producer="amber_mmpbsa",
+                                format_shape="unknown_amber_location_token",
+                            )
+                    elif not _GMX_RESIDUE_RE.match(res_token):
+                        raise _ParseRefusal(
+                            "AMBIGUOUS_RESIDUE_IDENTITY",
+                            (
+                                f"DELTAS header has no 'Location' column, and residue token {res_token!r} at record "
+                                f"{rec_idx} does not match gmx_MMPBSA syntax "
+                                "'<R|L>:<chain>:<resname>:<resnum>[:<icode>]'."
                             ),
-                            [],
+                            (
+                                "AMBER MMPBSA.py per-residue DELTAS files require the 'Location' column; "
+                                "gmx_MMPBSA files require standard R|L:chain:resname:resnum[:icode] residue tokens."
+                            ),
+                            producer="unknown",
+                            format_shape="missing_location_or_unknown_residue_token",
                         )
                 else:
-                    if not _GMX_RESIDUE_RE.match(res_token):
-                        return (
-                            _refuse(
-                                code="AMBIGUOUS_RESIDUE_IDENTITY",
-                                kind="invalid",
-                                producer="unknown",
-                                format_shape="missing_location_or_unknown_residue_token",
-                                message=(
-                                    f"DELTAS header has no 'Location' column, and residue token {res_token!r} at record {rec_idx} "
-                                    "does not match gmx_MMPBSA syntax '<R|L>:<chain>:<resname>:<resnum>[:<icode>]'."
+                    # Non-DELTAS blocks and SDC/BDC blocks are validated structurally. AMBER per-molecule
+                    # tables use numeric residue indices, so accept Location, gmx tokens, or integer tokens.
+                    if blk.has_location_col:
+                        if not _AMBER_LOCATION_RE.match(res_token):
+                            raise _ParseRefusal(
+                                "AMBIGUOUS_RESIDUE_IDENTITY",
+                                f"Unrecognized residue Location token {res_token!r} at record {rec_idx}.",
+                                "Verify that the native file is unmodified producer output.",
+                                producer=blk.producer,
+                                format_shape="unknown_location_token",
+                            )
+                        if blk.producer == "unknown":
+                            blk.producer = "amber_mmpbsa"
+                    else:
+                        if _GMX_RESIDUE_RE.match(res_token):
+                            if blk.producer == "unknown":
+                                blk.producer = "gmx_mmpbsa"
+                        elif re.match(r"^\d+$", res_token):
+                            if blk.producer == "unknown" and blk.section != "deltas":
+                                blk.producer = "amber_mmpbsa"
+                        else:
+                            raise _ParseRefusal(
+                                "AMBIGUOUS_RESIDUE_IDENTITY",
+                                (
+                                    f"Unrecognized residue token {res_token!r} at record {rec_idx} in "
+                                    f"{blk.section}: {blk.kind} block."
                                 ),
-                                remediation=(
-                                    "AMBER MMPBSA.py per-residue DELTAS files require the 'Location' column; "
-                                    "gmx_MMPBSA files require standard R|L:chain:resname:resnum[:icode] residue tokens."
-                                ),
-                                energy_family=title_blocks[0] if title_blocks else "unknown",
-                                skipped_sections=non_deltas_sections,
-                            ),
-                            [],
-                        )
+                                "Verify that the file is an unmodified per-residue MMPBSA.py or gmx_MMPBSA CSV.",
+                                producer=blk.producer,
+                                format_shape="unknown_residue_token",
+                            )
 
                 # Parse all 5 energy components + printed TOTAL and enforce finiteness
                 try:
                     comp_vals = [float(s.strip()) for s in comp_strs]
                     total_val = float(raw_total_str)
                 except ValueError:
-                    return (
-                        _refuse(
-                            code="NON_FINITE_VALUE",
-                            kind="invalid",
-                            producer=active_producer,
-                            format_shape="non_numeric_energy",
-                            message=f"Non-numeric energy value in DELTAS row at record {rec_idx}.",
-                            remediation="Verify that all energy columns contain finite floating-point numbers.",
-                            energy_family=title_blocks[0] if title_blocks else "unknown",
-                            skipped_sections=non_deltas_sections,
-                        ),
-                        [],
-                    )
+                    raise _ParseRefusal(
+                        "NON_FINITE_VALUE",
+                        f"Non-numeric energy value in {blk.section}: {blk.kind} row at record {rec_idx}.",
+                        "Verify that all energy columns contain finite floating-point numbers.",
+                        producer=blk.producer,
+                        format_shape="non_numeric_energy",
+                    ) from None
+
                 if not math.isfinite(total_val) or any(not math.isfinite(v) for v in comp_vals):
-                    return (
-                        _refuse(
-                            code="NON_FINITE_VALUE",
-                            kind="invalid",
-                            producer=active_producer,
-                            format_shape="nan_or_inf_energy",
-                            message=f"Non-finite (NaN/Inf) energy value in DELTAS row at record {rec_idx}.",
-                            remediation="Remove or re-compute frames containing NaN/Inf values before importing.",
-                            energy_family=title_blocks[0] if title_blocks else "unknown",
-                            skipped_sections=non_deltas_sections,
-                        ),
-                        [],
+                    raise _ParseRefusal(
+                        "NON_FINITE_VALUE",
+                        f"Non-finite (NaN/Inf) energy value in {blk.section}: {blk.kind} row at record {rec_idx}.",
+                        "Remove or re-compute frames containing NaN/Inf values before importing.",
+                        producer=blk.producer,
+                        format_shape="nan_or_inf_energy",
                     )
 
                 comp_diff = abs(total_val - sum(comp_vals))
-                if comp_diff > max_comp_diff:
-                    max_comp_diff = comp_diff
-                tol = AMBER_COMPONENT_SUM_TOLERANCE if active_producer == "amber_mmpbsa" else GMX_COMPONENT_SUM_TOLERANCE
+                if comp_diff > blk.max_comp_diff:
+                    blk.max_comp_diff = comp_diff
+                tol = AMBER_COMPONENT_SUM_TOLERANCE if blk.producer == "amber_mmpbsa" else GMX_COMPONENT_SUM_TOLERANCE
                 if comp_diff > tol:
-                    return (
-                        _refuse(
-                            code="COMPONENT_TOTAL_MISMATCH",
-                            kind="invalid",
-                            producer=active_producer,
-                            format_shape="component_sum_inconsistency",
-                            message=(
-                                f"Printed TOTAL ({total_val}) disagrees with sum of energy components ({sum(comp_vals):.6f}) "
-                                f"by {comp_diff:.6f} kcal/mol at record {rec_idx} (tolerance <= {tol} kcal/mol)."
-                            ),
-                            remediation="Inspect the native decomposition file for truncation, column shifts, or corruption.",
-                            energy_family=title_blocks[0] if title_blocks else "unknown",
-                            skipped_sections=non_deltas_sections,
+                    raise _ParseRefusal(
+                        "COMPONENT_TOTAL_MISMATCH",
+                        (
+                            f"Printed TOTAL ({total_val}) disagrees with sum of energy components "
+                            f"({sum(comp_vals):.6f}) by {comp_diff:.6f} kcal/mol at record {rec_idx} "
+                            f"({blk.section}: {blk.kind}, tolerance <= {tol} kcal/mol)."
                         ),
-                        [],
+                        "Inspect the native decomposition file for truncation, column shifts, or corruption.",
+                        producer=blk.producer,
+                        format_shape="component_sum_inconsistency",
                     )
 
                 if "." in raw_total_str and len(raw_total_str.split(".", 1)[1]) > 2:
-                    two_decimal_all = False
+                    blk.two_decimal_all = False
 
                 # Enforce strictly monotonic frame transitions and unique entities within each frame
-                if current_frame is None:
-                    current_frame = frame_id
-                    seen_frames_order.append(frame_id)
-                    seen_frames_set.add(frame_id)
-                elif frame_id != current_frame:
-                    err = _finalize_frame()
-                    if err is not None:
-                        return err, []
-                    if frame_id in seen_frames_set or frame_id <= seen_frames_order[-1]:
-                        return (
-                            _refuse(
-                                code="NON_MONOTONIC_OR_DUPLICATE_FRAME",
-                                kind="invalid",
-                                producer=active_producer,
-                                format_shape="non_monotonic_frames",
-                                message=(
-                                    f"Frame # sequence is not strictly increasing at record {rec_idx}: "
-                                    f"encountered frame {frame_id} after frame {seen_frames_order[-1]}."
-                                ),
-                                remediation="Export frames in strict chronological order without duplicate frame blocks.",
-                                energy_family=title_blocks[0] if title_blocks else "unknown",
-                                skipped_sections=non_deltas_sections,
+                if blk.current_frame is None:
+                    blk.current_frame = frame_id
+                    blk.frames_order.append(frame_id)
+                    blk.frames_set.add(frame_id)
+                elif frame_id != blk.current_frame:
+                    _block_frame_error(blk)
+                    if frame_id in blk.frames_set or frame_id <= blk.frames_order[-1]:
+                        raise _ParseRefusal(
+                            "NON_MONOTONIC_OR_DUPLICATE_FRAME",
+                            (
+                                f"Frame # sequence is not strictly increasing at record {rec_idx} "
+                                f"({blk.section}: {blk.kind}): encountered frame {frame_id} after frame "
+                                f"{blk.frames_order[-1]}."
                             ),
-                            [],
+                            "Export frames in strict chronological order without duplicate frame blocks.",
+                            producer=blk.producer,
+                            format_shape="non_monotonic_frames",
                         )
-                    current_frame = frame_id
-                    current_frame_entities = []
-                    current_frame_entities_set = set()
-                    seen_frames_order.append(frame_id)
-                    seen_frames_set.add(frame_id)
+                    blk.current_frame = frame_id
+                    blk.current_frame_entities = []
+                    blk.current_frame_entities_set = set()
+                    blk.frames_order.append(frame_id)
+                    blk.frames_set.add(frame_id)
 
-                if res_token in current_frame_entities_set:
-                    return (
-                        _refuse(
-                            code="DUPLICATE_ENTITY_IN_FRAME",
-                            kind="invalid",
-                            producer=active_producer,
-                            format_shape="duplicate_residue_token",
-                            message=f"Duplicate residue token {res_token!r} in frame {frame_id} (record {rec_idx}).",
-                            remediation="Ensure each residue appears at most once per frame in DELTAS TDC.",
-                            energy_family=title_blocks[0] if title_blocks else "unknown",
-                            skipped_sections=non_deltas_sections,
+                if res_token in blk.current_frame_entities_set:
+                    raise _ParseRefusal(
+                        "DUPLICATE_ENTITY_IN_FRAME",
+                        (
+                            f"Duplicate residue token {res_token!r} in frame {frame_id} "
+                            f"({blk.section}: {blk.kind}, record {rec_idx})."
                         ),
-                        [],
+                        "Ensure each residue appears at most once per frame in each decomposition block.",
+                        producer=blk.producer,
+                        format_shape="duplicate_residue_token",
                     )
 
-                current_frame_entities.append(res_token)
-                current_frame_entities_set.add(res_token)
-                if len(sample_residues) < 8 and res_token not in sample_residues:
-                    sample_residues.append(res_token)
-                total_rows += 1
-                if collect_rows:
-                    collected_rows.append((frame_id, res_token, total_val, raw_total_str))
-            elif current_section == "deltas" and awaiting_deltas_header:
-                # Unexpected non-header row immediately after TDC marker
-                return (
-                    _refuse(
-                        code="INVALID_HEADER",
-                        kind="invalid",
-                        producer="unknown",
-                        format_shape="missing_frame_header_after_tdc",
-                        message=f"Expected 'Frame #' header after DELTAS Total Decomposition marker, found {raw_row!r} at record {rec_idx}.",
-                        remediation="If this is an averaged-only summary file, re-run MMPBSA.py or gmx_MMPBSA with `-deo FINAL_DECOMP_MMPBSA.csv`.",
-                        energy_family=title_blocks[0] if title_blocks else "unknown",
-                        skipped_sections=non_deltas_sections,
-                    ),
-                    [],
+                blk.current_frame_entities.append(res_token)
+                blk.current_frame_entities_set.add(res_token)
+                if len(blk.sample_residues) < 8 and res_token not in blk.sample_residues:
+                    blk.sample_residues.append(res_token)
+                blk.n_rows += 1
+                blk.totals.append(total_val)
+                blk.seq_hash.update(f"{frame_id}{_BLOCK_SEQ_SEP}{res_token}\n".encode("utf-8"))
+                if is_strict_deltas_tdc:
+                    total_rows += 1
+                    if collect_rows:
+                        collected_rows.append((frame_id, res_token, total_val, raw_total_str))
+                continue
+
+            # 9. Non-block rows: detect unrecognized block headings inside a section (fail closed)
+            if len(raw_row) == 1 and current_section != "preamble" and not first_norm.lstrip("-").isdigit():
+                looks_like_heading = (
+                    "decomposition" in joined
+                    or "contribution" in joined
+                    or bool(re.search(r"\([a-z0-9]{2,4}\)$", joined))
+                    or first_norm.endswith(":")
                 )
+                if looks_like_heading:
+                    unknown_block_markers.append(raw_row[0].strip())
+                    _close_current_block()
+
     except csv.Error as exc:
         return (
             _refuse(
@@ -902,17 +962,51 @@ def _parse_and_validate_text(
             ),
             [],
         )
+    except _ParseRefusal as exc:
+        return (
+            _refuse(
+                code=exc.code,
+                kind=exc.kind,
+                producer=exc.producer,
+                format_shape=exc.format_shape,
+                message=exc.message,
+                remediation=exc.remediation,
+                energy_family=title_blocks[0] if title_blocks else "unknown",
+                skipped_sections=non_deltas_sections,
+            ),
+            [],
+        )
 
-    # Finalize last frame if we were reading a DELTAS table
-    if in_deltas_tdc_table:
-        err = _finalize_frame()
-        if err is not None:
-            return err, []
+    # Finalize last open block
+    if current_block is not None and current_block.active:
+        try:
+            _block_frame_error(current_block)
+        except _ParseRefusal as exc:
+            return (
+                _refuse(
+                    code=exc.code,
+                    kind=exc.kind,
+                    producer=exc.producer,
+                    format_shape=exc.format_shape,
+                    message=exc.message,
+                    remediation=exc.remediation,
+                    energy_family=title_blocks[0] if title_blocks else "unknown",
+                    skipped_sections=non_deltas_sections,
+                ),
+                [],
+            )
 
-    # Post-EOF fail-closed classification (full-file invariants!)
+    # ------------------------------------------------------------------ post-EOF fail-closed classification
     energy_family = title_blocks[0] if title_blocks else "unknown"
+    all_blocks: list[_BlockState] = [b for sec in sections_order for b in blocks_by_section.get(sec, [])]
+    if blocks_by_section.get("preamble"):
+        all_blocks = list(blocks_by_section["preamble"]) + all_blocks
+    sdc_bdc_blocks = [b for b in all_blocks if b.kind in ("SDC", "BDC")]
 
-    if mutant_detected or len(title_blocks) > 1 or deltas_count > 1 or tdc_in_deltas_count > 1:
+    def _block_label(blk: _BlockState) -> str:
+        return f"{blk.section}: {blk.kind}"
+
+    if mutant_detected or len(title_blocks) > 1 or deltas_count > 1 or tdc_in_deltas_count > 1 or duplicate_block_markers:
         reasons = []
         if len(title_blocks) > 1:
             reasons.append(f"{len(title_blocks)} decomposition title blocks ({title_blocks})")
@@ -922,14 +1016,23 @@ def _parse_and_validate_text(
             reasons.append(f"{tdc_in_deltas_count} TDC sub-blocks inside DELTAS")
         if mutant_detected:
             reasons.append("mutant/alanine-scanning block detected")
+        if duplicate_block_markers:
+            reasons.append("; ".join(duplicate_block_markers[:4]))
         return (
             _refuse(
                 code="UNSUPPORTED_MULTI_BLOCK",
                 kind="multi_block",
-                producer=active_producer,
+                producer=(
+                    deltas_tdc_block.producer
+                    if deltas_tdc_block and deltas_tdc_block.producer != "unknown"
+                    else "unknown"
+                ),
                 format_shape="multi_block_or_mutant",
                 message=f"Ambiguous multi-block or mutant decomposition file rejected ({'; '.join(reasons)}).",
-                remediation="Export one single-protocol, single-run wild-type/state -deo CSV per file (do not combine GB+PB or mutant blocks).",
+                remediation=(
+                    "Export one single-protocol, single-run wild-type/state -deo CSV per file (do not combine GB+PB or "
+                    "mutant blocks). Each section must contain at most one TDC, one SDC and one BDC block."
+                ),
                 energy_family=energy_family,
                 skipped_sections=non_deltas_sections,
             ),
@@ -954,7 +1057,11 @@ def _parse_and_validate_text(
                     f"This file contains averaged decomposition summary statistics only{pw_note} (no per-frame `Frame #` rows). "
                     "DecompStat never fabricates per-frame time series from averages or standard deviations."
                 ),
-                remediation="Re-run MMPBSA.py or gmx_MMPBSA with `-deo FINAL_DECOMP_MMPBSA.csv` and `dec_verbose=0`, then import the per-frame CSV.",
+                remediation=(
+                    "Import the per-frame `-deo FINAL_DECOMP_MMPBSA.csv` output instead: re-run MMPBSA.py with "
+                    "`-deo FINAL_DECOMP_MMPBSA.csv` and `dec_verbose=0`. For gmx_MMPBSA 1.7.x this per-frame file is "
+                    "written automatically when `dec_verbose` is 0-3; averaged-only files cannot be converted back."
+                ),
                 energy_family=energy_family,
                 skipped_sections=non_deltas_sections,
             ),
@@ -966,41 +1073,65 @@ def _parse_and_validate_text(
             _refuse(
                 code="UNSUPPORTED_PAIRWISE",
                 kind="pairwise",
-                producer=active_producer if active_producer != "unknown" else "amber_or_gmx_mmpbsa",
+                producer=(
+                    deltas_tdc_block.producer
+                    if deltas_tdc_block and deltas_tdc_block.producer != "unknown"
+                    else "amber_or_gmx_mmpbsa"
+                ),
                 format_shape="pairwise_idecomp_3_or_4",
-                message="Pairwise per-residue decomposition (idecomp=3/4; 'Resid 1, Resid 2') is not supported in DecompStat Studio v0.3.0.",
-                remediation="Re-run MMPBSA.py or gmx_MMPBSA with per-residue total decomposition (idecomp=1 or 2, dec_verbose=0) and `-deo FINAL_DECOMP_MMPBSA.csv`.",
+                message=(
+                    "Pairwise per-residue decomposition (idecomp=3/4; 'Resid 1, Resid 2') is not supported in "
+                    "DecompStat Studio v0.3.x."
+                ),
+                remediation=(
+                    "Re-run MMPBSA.py or gmx_MMPBSA with per-residue total decomposition (idecomp=1 or 2) and "
+                    "`-deo FINAL_DECOMP_MMPBSA.csv`."
+                ),
                 energy_family=energy_family,
                 skipped_sections=non_deltas_sections,
             ),
             [],
         )
 
-    if sdc_bdc_markers:
-        return (
-            _refuse(
-                code="UNSUPPORTED_SDC_BDC",
-                kind="sdc_bdc",
-                producer=active_producer,
-                format_shape="tdc_with_sdc_bdc_blocks",
-                message=(
-                    f"Sidechain/backbone decomposition blocks detected ({', '.join(list(dict.fromkeys(sdc_bdc_markers))[:4])}). "
-                    "DecompStat Studio v0.3.0 supports total per-residue decomposition (TDC) only and refuses to silently discard SDC/BDC blocks."
+    # Sidechain/backbone blocks: accepted only for structurally consistent gmx_MMPBSA files
+    # (PRA-04). AMBER SDC/BDC, mixed-producer files and files without a binding DELTAS TDC block
+    # keep the documented fail-closed refusal.
+    if sdc_bdc_blocks:
+        deltas_prod = deltas_tdc_block.producer if deltas_tdc_block is not None else "unknown"
+        blocks_are_gmx = deltas_prod == "gmx_mmpbsa" and all(b.producer == "gmx_mmpbsa" for b in all_blocks)
+        if deltas_tdc_block is None or not blocks_are_gmx:
+            detected = ", ".join(dict.fromkeys(_block_label(b) for b in sdc_bdc_blocks))
+            return (
+                _refuse(
+                    code="UNSUPPORTED_SDC_BDC",
+                    kind="sdc_bdc",
+                    producer=deltas_prod if deltas_prod != "unknown" else "unknown",
+                    format_shape="tdc_with_sdc_bdc_blocks",
+                    message=(
+                        f"Sidechain/backbone decomposition blocks detected ({detected[:180]}). DecompStat Studio imports "
+                        "only the binding DELTAS total decomposition (TDC) block of gmx_MMPBSA 1.7.x files whose "
+                        "TDC/SDC/BDC blocks are structurally consistent; this file is not supported."
+                    ),
+                    remediation=(
+                        "For AMBER MMPBSA.py re-run with `dec_verbose=0` and `-deo FINAL_DECOMP_MMPBSA.csv`. "
+                        "For gmx_MMPBSA, set `dec_verbose = 0` in `_GMXMMPBSA_info` and run `gmx_MMPBSA --rewrite-output` "
+                        "to regenerate TDC-only per-frame files without repeating the calculation (back up FINAL_* "
+                        "outputs first; see the User Guide)."
+                    ),
+                    energy_family=energy_family,
+                    skipped_sections=non_deltas_sections,
                 ),
-                remediation="Re-run MMPBSA.py or gmx_MMPBSA with `dec_verbose=0` and `-deo FINAL_DECOMP_MMPBSA.csv` to export TDC-only per-frame data.",
-                energy_family=energy_family,
-                skipped_sections=non_deltas_sections,
-            ),
-            [],
-        )
+                [],
+            )
 
     if deltas_count == 0:
         if non_deltas_sections:
+            first_prod = all_blocks[0].producer if all_blocks and all_blocks[0].producer != "unknown" else "unknown"
             return (
                 _refuse(
                     code="NO_DELTAS_SECTION",
                     kind="no_deltas",
-                    producer=active_producer,
+                    producer=first_prod,
                     format_shape="stability_or_per_molecule_only",
                     message=(
                         f"No binding `DELTAS:` section found (only per-molecule sections: {', '.join(non_deltas_sections)}). "
@@ -1026,25 +1157,197 @@ def _parse_and_validate_text(
             [],
         )
 
-    if total_rows == 0 or not seen_frames_order or not expected_entities:
+    # ------------------------------------------------------------------ integrity validation (v0.3.1 B, PRA-04)
+    def _fail(
+        code: str,
+        message: str,
+        remediation: str,
+        *,
+        producer: str,
+        shape: str,
+        kind: str = "invalid",
+    ) -> tuple[DetectedNativeFormat, list[tuple[int, str, float, str]]]:
         return (
             _refuse(
-                code="EMPTY_DATA",
-                kind="invalid",
-                producer=active_producer,
-                format_shape="empty_deltas_table",
-                message="DELTAS Total Decomposition section contains zero valid per-frame data rows.",
-                remediation="Check that the MMPBSA.py / gmx_MMPBSA run completed and wrote per-frame DELTAS rows.",
+                code=code,
+                kind=kind,
+                producer=producer,
+                format_shape=shape,
+                message=message,
+                remediation=remediation,
                 energy_family=energy_family,
                 skipped_sections=non_deltas_sections,
             ),
             [],
         )
 
-    # Success! Build rich diagnostic DetectedNativeFormat
+    if unknown_block_markers:
+        return _fail(
+            "UNSUPPORTED_MULTI_BLOCK",
+            "Unrecognized decomposition block heading(s) rejected: " + "; ".join(unknown_block_markers[:4]) + ".",
+            "Use an unmodified per-residue MMPBSA.py or gmx_MMPBSA per-frame CSV containing only TDC, SDC and BDC blocks.",
+            producer=deltas_tdc_block.producer if deltas_tdc_block else "unknown",
+            shape="unknown_block_heading",
+            kind="multi_block",
+        )
+
+    has_sdc_bdc = bool(sdc_bdc_blocks)
+    expected_kinds = ["TDC", "SDC", "BDC"] if has_sdc_bdc else ["TDC"]
+    validating_sections = [sec for sec in sections_order if blocks_by_section.get(sec)]
+    section_tdc_frames: list[tuple[str, list[int]]] = []
+
+    if (
+        deltas_count > 0
+        and deltas_tdc_block is not None
+        and deltas_tdc_block.header is not None
+        and not deltas_tdc_block.aborted
+        and deltas_tdc_block.n_rows == 0
+    ):
+        return _fail(
+            "EMPTY_DATA",
+            "DELTAS Total Decomposition section contains zero valid per-frame data rows.",
+            "Check that the MMPBSA.py / gmx_MMPBSA run completed and wrote per-frame DELTAS rows.",
+            producer=deltas_tdc_block.producer if deltas_tdc_block.producer != "unknown" else "unknown",
+            shape="empty_deltas_table",
+        )
+
+    for sec in validating_sections:
+        sec_blocks = blocks_by_section[sec]
+        kinds = [b.kind for b in sec_blocks]
+        if kinds != expected_kinds:
+            return _fail(
+                "INCOMPLETE_BLOCK_COVERAGE",
+                (
+                    f"Section {sec!r} contains decomposition blocks {kinds}, but this file's observed block layout "
+                    f"requires {expected_kinds} in every section (missing, duplicated, reordered or extra blocks "
+                    "indicate a modified or truncated native file)."
+                ),
+                "Re-export a complete, unmodified per-frame CSV from MMPBSA.py or gmx_MMPBSA.",
+                producer=deltas_tdc_block.producer if deltas_tdc_block else "unknown",
+                shape="incomplete_block_layout",
+            )
+        for blk in sec_blocks:
+            if (
+                blk.aborted
+                or blk.header is None
+                or blk.n_rows == 0
+                or not blk.frames_order
+                or blk.expected_entities is None
+            ):
+                return _fail(
+                    "INCOMPLETE_BLOCK_COVERAGE",
+                    f"Block {_block_label(blk)} contains no valid per-frame data rows.",
+                    "Re-export a complete, unmodified per-frame CSV from MMPBSA.py or gmx_MMPBSA.",
+                    producer=blk.producer,
+                    shape="empty_block",
+                )
+        if len(sec_blocks) == 3:
+            tdc, sdc, bdc = sec_blocks
+            if not (tdc.frames_order == sdc.frames_order == bdc.frames_order):
+                return _fail(
+                    "INCOMPLETE_BLOCK_COVERAGE",
+                    (
+                        f"Section {sec!r} blocks disagree on frame coverage (TDC: {len(tdc.frames_order)} frames, "
+                        f"SDC: {len(sdc.frames_order)}, BDC: {len(bdc.frames_order)}); a complete gmx_MMPBSA file "
+                        "covers the same frames in every block."
+                    ),
+                    "Re-export a complete, unmodified per-frame CSV from gmx_MMPBSA.",
+                    producer=tdc.producer,
+                    shape="inconsistent_block_frames",
+                )
+            if (
+                tdc.n_rows != sdc.n_rows
+                or tdc.n_rows != bdc.n_rows
+                or tdc.expected_entities_set != sdc.expected_entities_set
+                or tdc.expected_entities_set != bdc.expected_entities_set
+                or tdc.seq_hash.hexdigest() != sdc.seq_hash.hexdigest()
+                or tdc.seq_hash.hexdigest() != bdc.seq_hash.hexdigest()
+            ):
+                return _fail(
+                    "INCOMPLETE_BLOCK_COVERAGE",
+                    (
+                        f"Section {sec!r} blocks disagree on residue coverage or row order (TDC: {tdc.n_rows} rows, "
+                        f"SDC: {sdc.n_rows}, BDC: {bdc.n_rows})."
+                    ),
+                    "Re-export a complete, unmodified per-frame CSV from gmx_MMPBSA.",
+                    producer=tdc.producer,
+                    shape="inconsistent_block_residues",
+                )
+            worst = 0.0
+            for i in range(tdc.n_rows):
+                dev = abs(tdc.totals[i] - sdc.totals[i] - bdc.totals[i])
+                if dev > worst:
+                    worst = dev
+            if worst > GMX_COMPONENT_SUM_TOLERANCE:
+                return _fail(
+                    "INCONSISTENT_BLOCK_TOTALS",
+                    (
+                        f"Section {sec!r}: printed TDC TOTAL disagrees with printed SDC + BDC TOTAL by {worst:.4f} "
+                        f"kcal/mol (tolerance <= {GMX_COMPONENT_SUM_TOLERANCE} kcal/mol); the blocks do not belong "
+                        "together or the file is corrupted."
+                    ),
+                    "Re-export the file from gmx_MMPBSA; never substitute SDC + BDC for the printed TDC values.",
+                    producer=tdc.producer,
+                    shape="inconsistent_block_totals",
+                )
+        tdc_block = next(b for b in sec_blocks if b.kind == "TDC")
+        section_tdc_frames.append((sec, tdc_block.frames_order))
+
+    # Cross-section frame coverage: compare actual frame identifiers (no assumption of constant step)
+    if len(section_tdc_frames) > 1:
+        ref_sec, ref_frames = section_tdc_frames[0]
+        for sec, frames in section_tdc_frames[1:]:
+            if frames != ref_frames:
+                ref_set, sec_set = set(ref_frames), set(frames)
+                only_ref = [f for f in ref_frames if f not in sec_set][:5]
+                only_sec = [f for f in frames if f not in ref_set][:5]
+                return _fail(
+                    "INCOMPLETE_SECTION_COVERAGE",
+                    (
+                        f"Native sections disagree on frame coverage: {ref_sec!r} lists {len(ref_frames)} frame(s) "
+                        f"({ref_frames[0]}..{ref_frames[-1]}) while {sec!r} lists {len(frames)} frame(s) "
+                        f"({frames[0]}..{frames[-1]}); frames only in {ref_sec!r}: {only_ref}; only in {sec!r}: "
+                        f"{only_sec}. This indicates a truncated or incomplete native file."
+                    ),
+                    "Re-export a complete, non-truncated per-frame CSV from MMPBSA.py or gmx_MMPBSA.",
+                    producer=deltas_tdc_block.producer if deltas_tdc_block else "unknown",
+                    shape="incomplete_section_frame_coverage",
+                )
+
+    if (
+        total_rows == 0
+        or deltas_tdc_block is None
+        or not deltas_tdc_block.frames_order
+        or not deltas_tdc_block.expected_entities
+    ):
+        return _fail(
+            "EMPTY_DATA",
+            "DELTAS Total Decomposition section contains zero valid per-frame data rows.",
+            "Check that the MMPBSA.py / gmx_MMPBSA run completed and wrote per-frame DELTAS rows.",
+            producer=deltas_tdc_block.producer if deltas_tdc_block else "unknown",
+            shape="empty_deltas_table",
+        )
+
+    # ------------------------------------------------------------------ success metadata
+    tdc_ok = deltas_tdc_block
+    active_producer = tdc_ok.producer
+    has_location_col = tdc_ok.has_location_col
+    seen_frames_order = tdc_ok.frames_order
+    expected_entities = tdc_ok.expected_entities or []
     frame_min = seen_frames_order[0]
     frame_max = seen_frames_order[-1]
     has_gaps = any(b - a != 1 for a, b in zip(seen_frames_order, seen_frames_order[1:]))
+    max_comp_diff = tdc_ok.max_comp_diff
+    sample_residues = tdc_ok.sample_residues
+    two_decimal_all = tdc_ok.two_decimal_all
+
+    blocks_found: list[str] = []
+    for blk in all_blocks:
+        if blk.kind not in blocks_found:
+            blocks_found.append(blk.kind)
+    blocks_found = [k for k in _BLOCK_MARKER_TOKENS if k in blocks_found]
+    block_used = "TDC"
+    blocks_unused = [k for k in blocks_found if k != block_used]
 
     if active_producer == "amber_mmpbsa":
         frame_semantics = "amber_analysed_frame_ordinal"
@@ -1077,12 +1380,24 @@ def _parse_and_validate_text(
             "gmx_MMPBSA residue tokens reflect topology-preparation numbering; 3D structural colouring is disabled by default "
             "because name and residue-number agreement alone does not establish unambiguous biological correspondence."
         )
+
         if has_gaps:
             warnings_list.append(
-                f"Non-consecutive gmx_MMPBSA trajectory frame indices preserved ({frame_min}..{frame_max}, {len(seen_frames_order)} frames; physical time_ps is not inferred)."
+                f"Non-consecutive gmx_MMPBSA trajectory frame indices preserved ({frame_min}..{frame_max}, "
+                f"{len(seen_frames_order)} frames; physical time_ps is not inferred)."
             )
         if not two_decimal_all:
-            warnings_list.append("More than 2 decimal places observed in printed gmx_MMPBSA TOTAL values; values preserved verbatim.")
+            warnings_list.append(
+                "More than 2 decimal places observed in printed gmx_MMPBSA TOTAL values; values preserved verbatim."
+            )
+        if blocks_unused:
+            warnings_list.append(
+                "The file also contains sidechain (SDC) and backbone (BDC) decomposition blocks in its native sections. "
+                "Only the binding DELTAS total decomposition (TDC) block was imported; the SDC/BDC blocks were "
+                "structurally validated and not imported (TDC is never reconstructed from SDC + BDC). TDC-only and "
+                "TDC+SDC+BDC files are the indistinguishable output formats of gmx_MMPBSA dec_verbose 0/2 and 1/3, "
+                "so the exact setting is not recorded."
+            )
 
     warnings_list.append(
         "Physical time (time_ps), protocol parameters (igb/PB, radii, salt, masks), replica identity, and cross-method "
@@ -1110,8 +1425,13 @@ def _parse_and_validate_text(
         precision_note=precision_note,
         skipped_sections=non_deltas_sections,
         warnings=warnings_list,
+        blocks_found=blocks_found,
+        block_used=block_used,
+        blocks_unused=blocks_unused,
     )
     return info, collected_rows
+
+
 
 
 def inspect_native_decomposition(
@@ -1152,6 +1472,30 @@ def parse_native_decomposition(
     if not info.supported:
         raise NativeImportError(info.error_code or "UNSUPPORTED_FORMAT", info.error_message, remediation=info.remediation)
     return info, rows
+
+
+def _paths_alias(path_a: pathlib.Path | str, path_b: pathlib.Path | str) -> bool:
+    """Return True when two paths identify the same file (resolved path, symlink or hardlink alias).
+
+    Uses ``os.path.samefile`` when both paths exist (covers POSIX/Windows hardlinks and symlinks) and
+    compares ``os.path.normcase`` of resolved absolute paths otherwise (covers Windows case-insensitive
+    path identity and symlinked parent directories).
+    """
+    pa = pathlib.Path(path_a).expanduser()
+    pb = pathlib.Path(path_b).expanduser()
+    try:
+        if pa.exists() and pb.exists() and os.path.samefile(pa, pb):
+            return True
+    except OSError:
+        pass
+    try:
+        ra = os.path.normcase(str(pa.resolve(strict=False)))
+        rb = os.path.normcase(str(pb.resolve(strict=False)))
+        if ra == rb:
+            return True
+    except OSError:
+        pass
+    return False
 
 
 def _atomic_write_pair(
@@ -1487,6 +1831,27 @@ def assemble_native_comparison(
         ).strip("_")
     if not safe_stem:
         safe_stem = "native_import_canonical"
+
+    # Input integrity (v0.3.1): output paths must never alias or overwrite any original input file,
+    # including with --overwrite, through resolved paths, symlinks/hardlinks or Windows path identity.
+    # This check runs before any output directory or file is created.
+    candidate_csv = safe_out_dir / f"{safe_stem}.csv"
+    candidate_meta = safe_out_dir / f"{safe_stem}_metadata.yaml"
+    input_paths = [pathlib.Path(spec.path).expanduser() for spec in specs]
+    for target in (candidate_csv, candidate_meta):
+        for src_path in input_paths:
+            if _paths_alias(target, src_path):
+                raise NativeImportError(
+                    "OUTPUT_ALIASES_INPUT",
+                    (
+                        f"Refusing to write output '{target.name}': the output path resolves to the original native "
+                        f"input file '{pathlib.Path(src_path).name}'. Original input files are never overwritten or "
+                        "modified, even with --overwrite."
+                    ),
+                    remediation=(
+                        "Choose a different --out-dir or --output-stem so that no output file aliases a native input file."
+                    ),
+                )
 
     final_csv, final_meta = _atomic_write_pair(
         safe_out_dir,

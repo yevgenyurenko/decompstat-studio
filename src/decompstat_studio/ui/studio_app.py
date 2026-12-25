@@ -1,4 +1,4 @@
-"""DecompStat Studio v0.3.0rc10 — Polished Panel FastListTemplate Scientific Workbench."""
+"""DecompStat Studio v0.3.1 — Polished Panel FastListTemplate Scientific Workbench."""
 from __future__ import annotations
 
 import pathlib
@@ -36,11 +36,14 @@ from decompstat_studio.core.security import (
 )
 from decompstat_studio.core.structure_mapper import (
     PDBResidue,
-    energy_to_hex,
     load_pdb_text,
     map_entities_to_pdb,
     parse_pdb_ca_residues,
-    uncertainty_to_hex,
+)
+from decompstat_studio.core.view_payload import (
+    build_flat_records,
+    build_residue_3d_payload,
+    paired_overlap_summary,
 )
 from decompstat_studio.ui.mol3d_viewer import Mol3DViewer
 from decompstat_studio.ui.plots import (
@@ -96,6 +99,16 @@ _TABS_STYLESHEET = """
 
 # Shared bounded LRU dataset cache across sessions (Guardrail #2: <= 512 MB default for 16 GB workstations)
 _GLOBAL_CACHE = DatasetCache(max_memory_mb=512.0, max_uncompressed_mb=512.0)
+
+# 3D visual-encoding choices. The paired mode is only offered when paired comparison results exist
+# (v0.3.1 PRA-02) and is described as a protocol difference in residue energy (PRA-14).
+_COLOR_MODE_OPTIONS: dict[str, str] = {
+    "Dual-Channel (Energy Color + 95% CI Thickness)": "energy_plus_radius_uncertainty",
+    "Mean Energy Only (Blue / Vermilion)": "energy_only",
+    "Statistical Uncertainty Only (95% CI Width)": "uncertainty_ci_width",
+    "Hotspot Stability (Top-k Probability)": "top_k_probability",
+    "Protocol difference in residue energy (Target − Ref + paired CI thickness)": "paired_delta_energy",
+}
 
 
 def create_studio_app(
@@ -311,10 +324,14 @@ def create_studio_app(
 
     native_import_card = pn.Card(
         pn.pane.Markdown(
-            "Direct import of per-frame total per-residue binding `DELTAS` (`idecomp=1/2`, `dec_verbose=0`, `-deo FINAL_DECOMP_MMPBSA.csv`) "
-            "from **AMBER `MMPBSA.py`** (with `Location`) or **`gmx_MMPBSA`** (total decomposition contribution, `TDC`).  \n"
-            "*Refused fail-closed:* averaged-only `.dat` summaries, pairwise (`idecomp=3/4`), sidechain/backbone (`SDC`/`BDC`) blocks, "
-            "multi-block/mutant files, and non-binding runs. Native imports keep 3D colouring disabled by default (tables, statistics, and exports remain active)."
+            "Direct import of per-frame total per-residue binding `DELTAS` (`idecomp=1/2`, `-deo FINAL_DECOMP_MMPBSA.csv`) "
+            "from **AMBER `MMPBSA.py`** (with `Location`) or **`gmx_MMPBSA`** (binding `DELTAS` total decomposition contribution, `TDC`).  \n"
+            "`gmx_MMPBSA` 1.7.x per-frame files written with `dec_verbose` 0, 1, 2 or 3 are accepted: when sidechain (`SDC`) "
+            "and backbone (`BDC`) blocks are present they are structurally validated and reported, and only the printed `DELTAS` "
+            "`TDC` block is imported (never reconstructed from `SDC + BDC`).  \n"
+            "*Refused fail-closed:* averaged-only `.dat` summaries, pairwise (`idecomp=3/4`), AMBER sidechain/backbone blocks, "
+            "multi-block/mutant files, truncated or section-inconsistent files, and non-binding runs. Native imports keep 3D "
+            "colouring disabled by default (tables, statistics, and exports remain active)."
         ),
         pn.Row(native_path_1_input, native_upload_1, styles={"gap": "12px"}),
         pn.Row(native_path_2_input, native_upload_2, styles={"gap": "12px"}),
@@ -344,7 +361,7 @@ def create_studio_app(
         warnings_panel,
         native_import_card,
         template_box,
-        pn.pane.Markdown("### Dataset Inventory (`decompstat.validate.summarize_inventory`)"),
+        pn.pane.Markdown("### Dataset Inventory"),
         inv_table,
         pn.pane.Markdown("### Raw Data Explorer (Server-Side Remote Pagination — 50 rows/page)"),
         raw_table,
@@ -353,8 +370,8 @@ def create_studio_app(
 
     # Tab 2: Decomposition & Autocorrelation-Aware Uncertainty
     unc_plot_pane = pn.pane.Bokeh(make_empty_plot("Residue Energy Decomposition & 95% Block-Bootstrap CI"), sizing_mode="stretch_width")
-    trace_entity_sel = pn.widgets.Select(name="Inspect Trajectory Convergence for Entity", options=[], width=260)
-    trace_plot_pane = pn.pane.Bokeh(make_empty_plot("Trajectory Convergence", height=280), sizing_mode="stretch_width")
+    trace_entity_sel = pn.widgets.Select(name="Inspect trajectory energy trace for entity", options=[], width=260)
+    trace_plot_pane = pn.pane.Bokeh(make_empty_plot("Trajectory Energy & Running Mean", height=280), sizing_mode="stretch_width")
     unc_table = pn.widgets.Tabulator(
         pd.DataFrame(),
         selectable=1,
@@ -370,19 +387,20 @@ def create_studio_app(
     tab2 = pn.Column(
         unc_stale_alert,
         pn.pane.Markdown(
-            "### Residue Energy Decomposition & Autocorrelation-Aware Uncertainty (`decompstat==1.0.1`)\n"
+            "### Residue Energy Decomposition & Autocorrelation-Aware Uncertainty\n"
             "*Moving-block bootstrap 95% CIs partially account for temporal autocorrelation "
             "(per-entity statistical inefficiency g and effective sample size N<sub>eff</sub>); "
             "intervals are nominal and unadjusted for multiplicity. "
-            "`naive_sem_comparison_only` is shown solely for methodological comparison. The backend `g_backend` "
-            "estimator and any backend `warning` code (`short_series_uncertainty_exploratory`, "
+            "`naive_sem_comparison_only` is shown solely for methodological comparison. The `g_backend` "
+            "estimator and any warning code (`short_series_uncertainty_exploratory`, "
             "`large_g_relative_to_n_interpret_ci_with_caution`) are carried into the table, the plot hover and "
-            "`residue_uncertainty.csv`.*"
+            "`residue_uncertainty.csv`. The trajectory plot below shows the per-snapshot energy and its running "
+            "mean only; a flat running mean does not prove convergence.*"
         ),
         unc_plot_pane,
         pn.Row(trace_entity_sel),
         trace_plot_pane,
-        pn.pane.Markdown("### Residue Uncertainty Table (one row per `res_1 :: res_2` entity pair)"),
+        pn.pane.Markdown("### Residue Uncertainty Table (one row per residue pair)"),
         unc_table,
         sizing_mode="stretch_width",
     )
@@ -403,7 +421,7 @@ def create_studio_app(
     paired_stale_alert = pn.pane.Alert("", alert_type="warning", visible=False)
     tab3 = pn.Column(
         paired_stale_alert,
-        pn.pane.Markdown("### Strictly Paired Protocol Comparison (`decompstat.compare.paired_comparison`)"),
+        pn.pane.Markdown("### Strictly Paired Protocol Comparison"),
         paired_banner,
         paired_plot_pane,
         paired_table,
@@ -434,7 +452,13 @@ def create_studio_app(
         ra_kpi_md,
         rs_plot_pane,
         ra_scatter_pane,
-        pn.pane.Markdown("### Rank Stability Table (`decompstat.ranking.rank_stability`)"),
+        pn.pane.Markdown(
+            "### Rank Stability Table\n"
+            "*Rank intervals are nominal bootstrap quantiles (2.5%–97.5%), not calibrated coverage probabilities: "
+            "the block length is taken from the average energy over all residues in each snapshot, so intervals can be "
+            "too narrow when a few slow hotspots move against a fast background. A warning is shown when a top-k "
+            "residue has a per-residue statistical inefficiency g at least twice the aggregate g used for rank resampling.*"
+        ),
         rs_table,
         sizing_mode="stretch_width",
     )
@@ -443,16 +467,11 @@ def create_studio_app(
     viewer = Mol3DViewer(height=550)
     color_mode_sel = pn.widgets.Select(
         name="3D Visual Encoding",
-        options={
-            "Dual-Channel (Energy Color + 95% CI Thickness)": "energy_plus_radius_uncertainty",
-            "Mean Energy Only (Blue / Vermilion)": "energy_only",
-            "Statistical Uncertainty Only (95% CI Width)": "uncertainty_ci_width",
-            "Hotspot Stability (Top-k Probability)": "top_k_probability",
-            "Paired ΔΔE (Target − Ref + CI Thickness)": "paired_delta_energy",
-        },
+        options=dict(_COLOR_MODE_OPTIONS),
         value="energy_plus_radius_uncertainty",
         width=330,
     )
+    color_mode_note = pn.pane.Markdown("", styles={"font-size": "12px", "color": "#475569"})
     color_mode_sel.link(viewer, value="color_mode")
 
     color_range_mode_sel = pn.widgets.Select(
@@ -504,7 +523,7 @@ def create_studio_app(
         strict_override_chk,
         mapping_status_md,
         mapping_preview_table,
-        title="StructureMapper — Strict Residue-Identity Alignment & Rejection Audit",
+        title="Structure Mapping — Strict Residue-Identity Alignment & Rejection Audit",
         collapsed=True,
         sizing_mode="stretch_width",
     )
@@ -513,6 +532,7 @@ def create_studio_app(
     tab5 = pn.Column(
         viewer_stale_alert,
         pn.Row(color_mode_sel, color_range_mode_sel, manual_vmax_input),
+        color_mode_note,
         selection_badge,
         viewer_status_alert,
         viewer_unresolved_alert,
@@ -534,7 +554,7 @@ def create_studio_app(
     export_status_alert = pn.pane.Alert("Run an analysis first, then export CSVs + provenance.json + CLI replay scripts + offline HTML report.", alert_type="info")
     provenance_md = pn.pane.Markdown("*Provenance metadata will appear here after analysis.*")
     tab6 = pn.Column(
-        pn.pane.Markdown("### Reproducible Results Export & Provenance (`O_CREAT | O_EXCL` Non-Overwriting)"),
+        pn.pane.Markdown("### Reproducible Results Export & Provenance (never overwrites existing files)"),
         pn.Row(export_dir_input, export_name_input),
         export_btn,
         export_status_alert,
@@ -570,7 +590,7 @@ def create_studio_app(
         unc_plot_pane.object = make_empty_plot("Residue Energy Decomposition & 95% Block-Bootstrap CI")
         trace_entity_sel.options = []
         trace_entity_sel.value = None
-        trace_plot_pane.object = make_empty_plot("Trajectory Convergence", height=280)
+        trace_plot_pane.object = make_empty_plot("Trajectory Energy & Running Mean", height=280)
         paired_table.value = pd.DataFrame()
         paired_plot_pane.object = make_empty_plot("Paired Protocol Comparison Forest Plot")
         paired_banner.alert_type = "info"
@@ -579,6 +599,10 @@ def create_studio_app(
         rs_plot_pane.object = make_empty_plot("Rank Stability Plot")
         ra_scatter_pane.object = make_empty_plot("Cross-Protocol Energy Scatter", height=360)
         ra_kpi_md.object = "**Cross-Protocol Rank Agreement:** *Run with a **Compare Protocol (Target)** to compute Spearman ρ and Top-k Jaccard.*"
+        color_mode_sel.options = dict(_COLOR_MODE_OPTIONS)
+        if color_mode_sel.value == "paired_delta_energy":
+            color_mode_sel.value = "energy_plus_radius_uncertainty"
+        color_mode_note.object = ""
         res_3d_table.value = pd.DataFrame()
         mapping_preview_table.value = pd.DataFrame()
         viewer.residue_data = {}
@@ -676,48 +700,11 @@ def create_studio_app(
             if _col not in unc_df.columns:
                 unc_df[_col] = ""
 
-        rs_map = (
-            rs_df.set_index("entity_key").to_dict(orient="index")
-            if (not rs_df.empty and "entity_key" in rs_df.columns)
-            else {}
-        )
         diff_col = "mean_diff_target_minus_ref" if ("mean_diff_target_minus_ref" in paired_df.columns) else "mean_diff"
-        paired_map = (
-            paired_df.set_index("entity_key").to_dict(orient="index")
-            if (not paired_df.empty and "entity_key" in paired_df.columns)
-            else {}
-        )
 
         def _flat_records() -> list[dict[str, Any]]:
-            rows_out: list[dict[str, Any]] = []
-            for _, row in unc_df.iterrows():
-                ekey = str(row["entity_key"])
-                rows_out.append(
-                    {
-                        "entity_key": ekey,
-                        "entity_label": str(row["entity_label"]),
-                        "res_1": str(row["res_1"]),
-                        "res_2": str(row["res_2"]),
-                        "pdb_key": "",
-                        "pdb_chain": "",
-                        "pdb_resseq": None,
-                        "pdb_icode": "",
-                        "pdb_resname": "",
-                        "classification": "not_mapped",
-                        "mean_energy": round(float(row["mean_energy"]), 4),
-                        "ci_width": round(float(row["ci_width"]), 4),
-                        "top_k_prob": round(float(rs_map.get(ekey, {}).get("top_k_probability", 0.0)), 3),
-                        "delta_e": (
-                            round(float(paired_map.get(ekey, {}).get(diff_col, 0.0)), 4)
-                            if ekey in paired_map
-                            else 0.0
-                        ),
-                        "n_eff": round(float(row["n_eff"]), 1),
-                        "g_backend": str(row.get("g_backend", "") or ""),
-                        "warning": str(row.get("warning", "") or ""),
-                    }
-                )
-            return rows_out
+            # v0.3.1 PRA-02: missing top-k / paired values stay missing (None), never 0.0.
+            return build_flat_records(unc_df, rs_df, paired_df)
 
         # Phase 3B scientific invariant: for native MMPBSA.py / gmx_MMPBSA imports, disable 3D colouring
         # fail-closed unless biological correspondence to the supplied PDB is independently established.
@@ -816,10 +803,24 @@ def create_studio_app(
             else:
                 max_abs_d = 1.0
         max_ci_w = max(0.25, float(mapped_unc["ci_width"].max()))
+        # PRA-01: paired interval widths are scaled independently of the primary interval.
+        paired_widths: list[float] = []
+        if not paired_df.empty and {"ci_low", "ci_high"} <= set(paired_df.columns):
+            sub_paired = (
+                paired_df[paired_df["res_1"].astype(str).isin(eligible_ents)] if eligible_ents else paired_df
+            )
+            if sub_paired.empty:
+                sub_paired = paired_df
+            for low, high in zip(sub_paired["ci_low"].astype(float), sub_paired["ci_high"].astype(float)):
+                if pd.notna(low) and pd.notna(high) and high >= low:
+                    paired_widths.append(float(high) - float(low))
+        max_paired_ci_w = max([0.25, *paired_widths])
         scale_info = {
             "energy_vmax": round(float(max_abs_e), 3),
             "delta_vmax": round(float(max_abs_d), 3),
             "ci_max": round(float(max_ci_w), 3),
+            "paired_ci_max": round(float(max_paired_ci_w), 3),
+            "paired_available": bool(paired_widths),
             "energy_unit": unit,
             "range_mode": str(color_range_mode_sel.value or "auto"),
         }
@@ -832,74 +833,18 @@ def create_studio_app(
             for _rec in mt_df.to_dict(orient="records"):
                 mt_by_entity[str(_rec["entity_id"])] = _rec
 
-        residue_data: dict[str, Any] = {}
-        summary_rows: list[dict[str, Any]] = []
-        for _, row in unc_df.iterrows():
-            ent = str(row["res_1"])
-            ekey = str(row.get("entity_key", entity_key(row["res_1"], row["res_2"])))
-            elabel = str(row.get("entity_label", entity_label(row["res_1"], row["res_2"])))
-            mean_e = float(row["mean_energy"])
-            ci_w = float(row["ci_width"])
-            n_eff = float(row["n_eff"])
-            top_k_p = float(rs_map.get(ekey, {}).get("top_k_probability", 0.0))
-            delta_e = float(paired_map.get(ekey, {}).get(diff_col, 0.0)) if ekey in paired_map else 0.0
-            warn_code = str(row.get("warning", "") or "")
-            g_backend = str(row.get("g_backend", "") or "")
-            mrec = mt_by_entity.get(ent, {})
-            classification = str(mrec.get("classification", "unmatched"))
-
-            pdb_key = eligible.get(ent, "")
-            base_row = {
-                "entity_label": elabel,
-                "pdb_key": "",
-                "classification": classification if pdb_key else f"{classification} (not coloured)",
-                "mean_energy": round(mean_e, 4),
-                "ci_width": round(ci_w, 4),
-                "top_k_prob": round(top_k_p, 3),
-                "delta_e": round(delta_e, 4),
-                "n_eff": round(n_eff, 1),
-                "g_backend": g_backend,
-                "warning": warn_code,
-                "res_1": ent,
-                "res_2": str(row["res_2"]),
-                "pdb_chain": "",
-                "pdb_resseq": None,
-                "pdb_icode": "",
-                "pdb_resname": "",
-                "entity_key": ekey,
-            }
-            if pdb_key and pdb_key in pdb_by_key:
-                pr = pdb_by_key[pdb_key]
-                radius = round(0.32 + 0.82 * min(1.0, ci_w / max_ci_w), 3)
-                residue_data[pdb_key] = {
-                    "chain": pr.chain,
-                    "resseq": pr.resseq,
-                    "icode": pr.icode,
-                    "resname": pr.resname,
-                    "entity_id": ent,
-                    "entity_label": elabel,
-                    "mean_energy": round(mean_e, 4),
-                    "delta_energy": round(delta_e, 4),
-                    "ci_width": round(ci_w, 4),
-                    "top_k_prob": round(top_k_p, 4),
-                    "n_eff": round(n_eff, 2),
-                    "warning": warn_code,
-                    "g_backend": g_backend,
-                    "color_hex": energy_to_hex(mean_e, vmax=max_abs_e),
-                    "delta_hex": energy_to_hex(delta_e, vmax=max_abs_d),
-                    "uncertainty_hex": uncertainty_to_hex(ci_w, max_w=max_ci_w),
-                    "radius": radius,
-                }
-                base_row.update(
-                    {
-                        "pdb_key": pdb_key,
-                        "pdb_chain": pr.chain,
-                        "pdb_resseq": pr.resseq,
-                        "pdb_icode": pr.icode,
-                        "pdb_resname": pr.resname,
-                    }
-                )
-            summary_rows.append(base_row)
+        summary_rows, residue_data = build_residue_3d_payload(
+            unc_df,
+            rs_df,
+            paired_df,
+            eligible=eligible,
+            pdb_by_key=pdb_by_key,
+            mapping_records=mt_by_entity,
+            max_abs_e=max_abs_e,
+            max_abs_d=max_abs_d,
+            max_ci_w=max_ci_w,
+            max_paired_ci_w=max_paired_ci_w,
+        )
 
         summary_df = pd.DataFrame(summary_rows)
         state["summary_df"] = summary_df
@@ -973,12 +918,34 @@ def create_studio_app(
 
         # Tab 3: Paired Comparison
         paired_df = pd.DataFrame(res.get("paired_records", []))
+        paired_available = not paired_df.empty
+        new_color_options = dict(_COLOR_MODE_OPTIONS)
+        if not paired_available:
+            new_color_options = {
+                k: v for k, v in new_color_options.items() if v != "paired_delta_energy"
+            }
+        if color_mode_sel.value not in new_color_options:
+            color_mode_sel.value = "energy_plus_radius_uncertainty"
+        color_mode_sel.options = new_color_options
+        color_mode_note.object = (
+            (
+                "**Paired 3D mode** uses the paired 95% CI width (`ci_high − ci_low` from "
+                "`paired_comparison.csv`) for thickness and a separate scale; residues without a paired "
+                "result are shown in the neutral *no data* style (never as zero)."
+            )
+            if paired_available
+            else (
+                "**Paired 3D mode is unavailable for this run:** no paired comparison results exist "
+                "(single protocol, or pairing blocked by metadata). Missing values are never drawn as zero."
+            )
+        )
         if not paired_df.empty:
             ov = res.get("paired_overlap", {})
             paired_banner.alert_type = "success"
             paired_banner.object = (
                 f"Paired comparison **`{req['target_method']} − {req['primary_method']}`** completed "
-                f"({len(paired_df)} entities; common snapshots: `{ov}`; nominal 95% moving-block bootstrap CI, no multiple-testing correction)."
+                f"({paired_overlap_summary(paired_df, ov)}; nominal 95% moving-block bootstrap CI, no multiple-testing correction). "
+                "`n_pair_keys_*` columns count snapshot × residue pairs, not snapshots."
             )
             paired_plot_pane.object = make_paired_forest_plot(paired_df, req["primary_method"], req["target_method"], energy_unit=unit)
             paired_table.value = paired_df.round(5)
@@ -1004,7 +971,7 @@ def create_studio_app(
             rho = ra.get("spearman_rho")
             pval = ra.get("spearman_pvalue")
             jac = ra.get("top_k_jaccard")
-            n_com = ra.get("n_common_entities", len(scatter_df))
+            n_com = ra.get("n_common_pairs", ra.get("n_common_entities", len(scatter_df)))
             rho_valid = rho is not None and np.isfinite(float(rho))
             pval_valid = pval is not None and np.isfinite(float(pval))
             jac_valid = jac is not None and np.isfinite(float(jac))
@@ -1017,7 +984,7 @@ def create_studio_app(
             ra_kpi_md.object = (
                 f"**Cross-Protocol Rank Agreement (`{req['primary_method']}` vs `{req['target_method']}`):** "
                 f"{spearman_txt} | "
-                f"Top-{req['top_k']} Jaccard = {jac_txt} | Common Entities = **`{n_com}`**"
+                f"Top-{req['top_k']} Jaccard = {jac_txt} | Common residue pairs = **`{n_com}`**"
             )
             ra_scatter_pane.object = make_rank_agreement_scatter(scatter_df, req["primary_method"], req["target_method"], ra, energy_unit=unit)
         else:
@@ -1262,6 +1229,11 @@ def create_studio_app(
                     md_blocks.append(
                         f"**{label} — `{info.source_basename}` (`SUPPORTED`)**\n"
                         f"- **Producer / Format:** `{info.producer}` | `{info.format_shape}` (`{info.energy_family}`)\n"
+                        "- **Decomposition blocks:** found: "
+                        + (", ".join(f"`{b}`" for b in (info.blocks_found or [])) or "none")
+                        + f" | imported/used: `{info.block_used or 'none'}` | validated but not imported: "
+                        + (", ".join(f"`{b}`" for b in (info.blocks_unused or [])) or "none")
+                        + "\n"
                         f"- **Frames:** `{info.n_frames}` (`{info.frame_min}..{info.frame_max}`, semantics: `{info.frame_semantics}`, gaps: `{info.has_frame_gaps}`)\n"
                         f"- **Residues / Rows:** `{info.n_entities}` entities, `{info.n_rows:,}` rows | Sample tokens: {samples}\n"
                         f"- **Consistency & Precision:** max `|TOTAL − sum|` = `{info.max_component_sum_diff:.3e}` kcal/mol (tol `<= {info.component_sum_tolerance}`); {info.precision_note}\n"
@@ -1594,11 +1566,18 @@ def create_studio_app(
                 allowed_roots=allowed_roots,
             )
             export_status_alert.alert_type = "success"
+            _bundling = info.get("input_bundling") or {}
+            _verify_hint = (
+                f"decompstat-studio verify \"{info['bundle_dir']}\" --replay"
+                if _bundling.get("bundled")
+                else f"decompstat-studio verify \"{info['bundle_dir']}\""
+            )
             export_status_alert.object = (
                 f"**Exported reproducible bundle:** `{info['bundle_dir']}`  \n"
                 f"**Files:** `{', '.join(info['files_written'])}`  \n"
                 f"**`provenance.json` SHA-256:** `{info['provenance_sha256']}`  \n"
-                f"**Verify CLI:** `decompstat-studio verify \"{info['bundle_dir']}\"`"
+                f"**Inputs:** {_bundling.get('note', '')}  \n"
+                f"**Verify CLI:** `{_verify_hint}`"
             )
         except Exception as exc:
             export_status_alert.alert_type = "danger"

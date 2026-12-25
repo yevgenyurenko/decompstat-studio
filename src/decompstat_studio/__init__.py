@@ -7,7 +7,7 @@ import subprocess
 
 from decompstat_studio._build_info import valid_build_commit
 
-__version__ = "0.3.0rc10"
+__version__ = "0.3.1"
 __build_commit__ = ""  # Optional runtime/testing override; prefer _build_info.BUILD_COMMIT
 
 _HEX_COMMIT_RE = re.compile(r"^[0-9a-f]{40}(\+dirty)?$")
@@ -28,7 +28,7 @@ def get_source_commit() -> str:
                 cwd=str(repo_root),
                 capture_output=True,
                 text=True,
-                timeout=3,
+                timeout=10,
                 check=False,
             )
             sha = res.stdout.strip()

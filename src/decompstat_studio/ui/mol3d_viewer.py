@@ -168,13 +168,17 @@ class Mol3DViewer(JSComponent):
           "<span style='display:inline-flex;align-items:center;gap:4px;margin-left:8px'>" +
           "<span style='display:inline-block;width:14px;height:4px;background:#94a3b8;opacity:0.48;border:1px dashed #64748b'></span>" +
           "<span>No data / unmapped / excluded</span></span>";
-        const thicknessKey =
-          "<div style='margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap'>" +
-          "<b>95% CI Thickness:</b>" +
-          "<span style='display:inline-flex;align-items:center;gap:3px'><span style='display:inline-block;width:16px;height:2px;background:#334155'></span>0.0</span>" +
-          "<span style='display:inline-flex;align-items:center;gap:3px'><span style='display:inline-block;width:16px;height:5px;background:#334155'></span>" + (ciMax / 2).toFixed(2) + "</span>" +
-          "<span style='display:inline-flex;align-items:center;gap:3px'><span style='display:inline-block;width:16px;height:8px;background:#334155'></span>" + ciMax.toFixed(2) + " " + unit + "</span>" +
-          noDataSwatch + "</div>";
+        function thicknessKey(label, cap) {
+          return (
+            "<div style='margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap'>" +
+            "<b>" + label + ":</b>" +
+            "<span style='display:inline-flex;align-items:center;gap:3px'><span style='display:inline-block;width:16px;height:2px;background:#334155'></span>0.0</span>" +
+            "<span style='display:inline-flex;align-items:center;gap:3px'><span style='display:inline-block;width:16px;height:5px;background:#334155'></span>" + (cap / 2).toFixed(2) + "</span>" +
+            "<span style='display:inline-flex;align-items:center;gap:3px'><span style='display:inline-block;width:16px;height:8px;background:#334155'></span>" + cap.toFixed(2) + " " + unit + "</span>" +
+            noDataSwatch + "</div>"
+          );
+        }
+        const thicknessKeyHtml = thicknessKey("95% CI Thickness", ciMax);
 
         if (mode === "energy_plus_radius_uncertainty") {
           legend.innerHTML =
@@ -184,7 +188,7 @@ class Mol3DViewer(JSComponent):
             "<span style='display:inline-block;width:120px;height:10px;border:1px solid #94a3b8;background:linear-gradient(to right,#0072b2 0%,#f5f5f5 50%,#d55e00 100%)'></span>" +
             "<span>+" + eMax.toFixed(2) + " " + unit + "</span>" +
             "<span style='color:#475569'>(0 = #f5f5f5 opaque + CA bead)</span></div>" +
-            thicknessKey;
+            thicknessKeyHtml;
         } else if (mode === "energy_only") {
           legend.innerHTML =
             "<div style='display:flex;align-items:center;gap:6px;flex-wrap:wrap'>" +
@@ -199,7 +203,7 @@ class Mol3DViewer(JSComponent):
             "<span>0.00</span>" +
             "<span style='display:inline-block;width:120px;height:10px;border:1px solid #94a3b8;background:linear-gradient(to right,#31688e 0%,#97a859 50%,#fde725 100%)'></span>" +
             "<span>" + ciMax.toFixed(2) + " " + unit + "</span></div>" +
-            thicknessKey;
+            thicknessKeyHtml;
         } else if (mode === "top_k_probability") {
           legend.innerHTML =
             "<div style='display:flex;align-items:center;gap:6px;flex-wrap:wrap'>" +
@@ -208,13 +212,17 @@ class Mol3DViewer(JSComponent):
             "<span style='display:inline-block;width:120px;height:10px;border:1px solid #94a3b8;background:linear-gradient(to right,#e2e8f0 0%,#16a34a 100%)'></span>" +
             "<span>1.00</span>" + noDataSwatch + "</div>";
         } else {
+          const pCiMax = Number(s.paired_ci_max || ciMax);
+          const pairedOk = s.paired_available !== false;
           legend.innerHTML =
             "<div style='display:flex;align-items:center;gap:6px;flex-wrap:wrap'>" +
-            "<b>Paired ΔΔE (Target − Ref, " + rangeTag + "):</b> " +
+            "<b>Protocol difference in residue energy (Target − Ref, " + rangeTag + "):</b> " +
             "<span>−" + dMax.toFixed(2) + "</span>" +
             "<span style='display:inline-block;width:120px;height:10px;border:1px solid #94a3b8;background:linear-gradient(to right,#0072b2 0%,#f5f5f5 50%,#d55e00 100%)'></span>" +
             "<span>+" + dMax.toFixed(2) + " " + unit + "</span></div>" +
-            thicknessKey;
+            (pairedOk
+              ? thicknessKey("Paired 95% CI Thickness (Target − Ref)", pCiMax)
+              : "<div style='margin-top:4px'><b>Paired comparison unavailable:</b> no paired results for this run; residues stay in the no-data style.</div>" + noDataSwatch);
         }
       }
 
@@ -256,12 +264,26 @@ class Mol3DViewer(JSComponent):
         return `rgb(${r},${g},${b})`;
       }
 
-      function describeResidue(info, key) {
+      function describeResidue(info, key, mode) {
         const label = info.entity_label || info.entity_id || key;
         const warn = info.warning ? ` | backend warning: ${info.warning}` : "";
+        const topkTxt =
+          info.top_k_prob === null || info.top_k_prob === undefined
+            ? "n/a"
+            : Number(info.top_k_prob).toFixed(2);
+        if (mode === "paired_delta_energy") {
+          const pairedTxt = info.paired_available
+            ? `Protocol difference (Target−Ref)=${Number(info.paired_delta_energy).toFixed(3)} | ` +
+              `Paired 95% CI W=${Number(info.paired_ci_width).toFixed(3)}`
+            : "Paired result: not available (residue not compared; no-data style)";
+          return (
+            `${label} (${key}) | ${pairedTxt} | Top-k P=${topkTxt} | ` +
+            `N_eff=${Number(info.n_eff).toFixed(1)}${warn}`
+          );
+        }
         return (
-          `${label} (${key}) | Mean ΔE=${Number(info.mean_energy).toFixed(3)} | ` +
-          `95% CI W=${Number(info.ci_width).toFixed(3)} | Top-k P=${Number(info.top_k_prob).toFixed(2)} | ` +
+          `${label} (${key}) | Energy=${Number(info.mean_energy).toFixed(3)} | ` +
+          `95% CI W=${Number(info.ci_width).toFixed(3)} | Top-k P=${topkTxt} | ` +
           `N_eff=${Number(info.n_eff).toFixed(1)}${warn}`
         );
       }
@@ -282,6 +304,9 @@ class Mol3DViewer(JSComponent):
         for (const [key, info] of Object.entries(rdata)) {
           const sel = exactSel(info.chain, info.resseq, info.icode);
           const caSel = exactSel(info.chain, info.resseq, info.icode, { atom: "CA" });
+          // PRA-02: missing paired / top-k values stay missing -> leave the base "no data" style.
+          if (mode === "paired_delta_energy" && !info.paired_available) continue;
+          if (mode === "top_k_probability" && (info.top_k_prob === null || info.top_k_prob === undefined)) continue;
           let color = info.color_hex || "#f5f5f5";
           let thickness = 0.48;
           if (mode === "energy_plus_radius_uncertainty") {
@@ -298,7 +323,7 @@ class Mol3DViewer(JSComponent):
             thickness = 0.42 + 0.58 * (Number(info.top_k_prob) || 0);
           } else if (mode === "paired_delta_energy") {
             color = info.delta_hex || "#f5f5f5";
-            thickness = Number(info.radius) || 0.48;
+            thickness = Number(info.paired_radius) || 0.48;
           }
 
           viewer.setStyle(sel, { cartoon: { color, thickness, opacity: 0.98 } });
@@ -327,9 +352,16 @@ class Mol3DViewer(JSComponent):
               stick: { radius: 0.28, color: "#facc15" },
               sphere: { radius: 0.45, color: "#eab308" },
             });
-            const labelTxt = info
-              ? `${info.entity_label || info.entity_id} | ΔE=${Number(info.mean_energy).toFixed(2)} (CI W=${Number(info.ci_width).toFixed(2)})`
-              : selKey;
+            let labelTxt = selKey;
+            if (info) {
+              if (mode === "paired_delta_energy") {
+                labelTxt = info.paired_available
+                  ? `${info.entity_label || info.entity_id} | Protocol difference=${Number(info.paired_delta_energy).toFixed(2)} (paired CI W=${Number(info.paired_ci_width).toFixed(2)})`
+                  : `${info.entity_label || info.entity_id} | paired result: not available`;
+              } else {
+                labelTxt = `${info.entity_label || info.entity_id} | Energy=${Number(info.mean_energy).toFixed(2)} (CI W=${Number(info.ci_width).toFixed(2)})`;
+              }
+            }
             viewer.addLabel(labelTxt, {
               position: targetSel,
               backgroundColor: "rgba(15, 23, 42, 0.92)",
@@ -339,7 +371,7 @@ class Mol3DViewer(JSComponent):
               borderColor: "#facc15",
             });
             tooltip.textContent = info
-              ? `Selected: ${describeResidue(info, selKey)}`
+              ? `Selected: ${describeResidue(info, selKey, mode)}`
               : `Selected: ${selKey} (unmapped in analysis table)`;
             viewer.zoomTo(targetSel, 320);
           }
@@ -377,7 +409,7 @@ class Mol3DViewer(JSComponent):
           const rdata = model.residue_data || {};
           const info = rdata[key];
           if (info) {
-            tooltip.textContent = describeResidue(info, key);
+            tooltip.textContent = describeResidue(info, key, model.color_mode || "energy_plus_radius_uncertainty");
           } else {
             tooltip.textContent = `${atom.chain}:${atom.resn}${atom.resi}${(atom.icode || "").trim()} (${key}) — unmapped residue`;
           }
@@ -454,6 +486,11 @@ class Mol3DViewer(JSComponent):
                 resseq: v.resseq,
                 icode: v.icode || "",
                 warning: v.warning || "",
+                paired_available: Boolean(v.paired_available),
+                paired_ci_width: v.paired_ci_width === undefined ? null : v.paired_ci_width,
+                paired_radius: v.paired_radius === undefined ? null : v.paired_radius,
+                paired_delta_energy: v.paired_delta_energy === undefined ? null : v.paired_delta_energy,
+                top_k_prob: v.top_k_prob === undefined ? null : v.top_k_prob,
               })),
             getColouredKeys: () => {
               if (!viewer) return [];

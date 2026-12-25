@@ -1,6 +1,7 @@
 """Reproducible, non-overwriting provenance-tracked export bundle generator (CSV, JSON, CLI replay, offline HTML)."""
 from __future__ import annotations
 
+import gzip
 import hashlib
 import html
 import importlib.util
@@ -419,6 +420,80 @@ def export_reproducible_bundle(
         ).encode("utf-8"),
     )
 
+    # PRA-03 (v0.3.1): native-import bundles retain the converted canonical CSV (gzip) and metadata,
+    # so `verify --replay` works after the original session ends and temporary inputs are removed.
+    native_prov = result.get("native_import_provenance")
+    is_native_import = isinstance(native_prov, dict) and bool(native_prov.get("native_import"))
+    bundled_inputs: dict[str, Any] = {}
+    input_bundling: dict[str, Any] = {"native_import": bool(is_native_import), "bundled": False, "note": ""}
+    if is_native_import:
+        req_data_path = str(req.get("data_path") or "").strip()
+        req_meta_path = str(req.get("meta_path") or "").strip()
+        if req_data_path and req_meta_path and pathlib.Path(req_data_path).is_file() and pathlib.Path(req_meta_path).is_file():
+            dp = pathlib.Path(req_data_path)
+            mp = pathlib.Path(req_meta_path)
+            if _sha256_path(dp) != str(req["data_sha256"]) or _sha256_path(mp) != str(req["meta_sha256"]):
+                raise ValueError(
+                    "Native input files changed since the analysis was run (SHA-256 mismatch); refusing to bundle stale inputs."
+                )
+            reserved = set(output_hashes) | {"provenance.json", "report.html"}
+            data_bundle_name = data_name if data_name.endswith(".gz") else f"{data_name}.gz"
+            meta_bundle_name = meta_name
+            if data_bundle_name in reserved or "/" in data_bundle_name or "\\" in data_bundle_name or ".." in data_bundle_name:
+                data_bundle_name = "input_" + data_bundle_name.replace("/", "_").replace("\\", "_")
+            if meta_bundle_name in reserved or "/" in meta_bundle_name or "\\" in meta_bundle_name or ".." in meta_bundle_name:
+                meta_bundle_name = "input_" + meta_bundle_name.replace("/", "_").replace("\\", "_")
+            raw_csv = dp.read_bytes()
+            if data_name.endswith(".gz"):
+                gz_bytes = raw_csv
+                compressed_sha = _sha256_path(dp)
+            else:
+                gz_bytes = gzip.compress(raw_csv, mtime=0)
+                compressed_sha = hashlib.sha256(gz_bytes).hexdigest()
+            output_hashes[data_bundle_name] = _write_exclusive_bytes(bundle_dir / data_bundle_name, gz_bytes)
+            output_hashes[meta_bundle_name] = _write_exclusive_bytes(bundle_dir / meta_bundle_name, mp.read_bytes())
+            bundled_inputs = {
+                "data": {
+                    "bundled_filename": data_bundle_name,
+                    "compression": "gzip",
+                    "sha256": str(req["data_sha256"]),
+                    "bundled_sha256": compressed_sha,
+                    "original_basename": data_name,
+                },
+                "metadata": {
+                    "bundled_filename": meta_bundle_name,
+                    "compression": "none",
+                    "sha256": str(req["meta_sha256"]),
+                    "original_basename": meta_name,
+                },
+            }
+            input_bundling = {
+                "native_import": True,
+                "bundled": True,
+                "note": (
+                    "Converted canonical CSV (gzip-compressed) and metadata are retained inside this bundle; "
+                    "`verify <bundle> --replay` uses them automatically without the original session files."
+                ),
+            }
+        else:
+            input_bundling = {
+                "native_import": True,
+                "bundled": False,
+                "note": (
+                    "Converted canonical CSV/metadata could not be read at export time and were not bundled; "
+                    f"keep '{data_name}' and '{meta_name}' (with matching SHA-256) to verify and replay."
+                ),
+            }
+    else:
+        input_bundling = {
+            "native_import": False,
+            "bundled": False,
+            "note": (
+                "Canonical (non-native) datasets are not copied into the bundle; keep the original input files "
+                f"'{data_name}' and '{meta_name}' (with the recorded SHA-256) to verify inputs and replay."
+            ),
+        }
+
     # Self-contained offline HTML report (zero external CSS/JS/fonts)
     top_rs = result.get("rank_stability_records", [])[:15]
     top_rows_html = "\n".join(
@@ -533,6 +608,8 @@ multiple-testing correction; they partially account for temporal autocorrelation
             data_name: {"sha256": req["data_sha256"]},
             meta_name: {"sha256": req["meta_sha256"]},
         },
+        "input_bundling": input_bundling,
+        "bundled_inputs": bundled_inputs or None,
         "structure_file": clean_structure,
         "structure_mapping": mapping_info,
         "native_import": result.get("native_import_provenance"),
@@ -574,6 +651,7 @@ multiple-testing correction; they partially account for temporal autocorrelation
         "bundle_name": bundle_dir.name,
         "files_written": sorted(list(output_hashes.keys()) + ["provenance.json"]),
         "provenance_sha256": prov_sha,
+        "input_bundling": input_bundling,
     }
 
 
@@ -607,6 +685,7 @@ def verify_exported_bundle(
         "output_files_checked": 0,
         "output_files_matched": 0,
         "input_files_checked": 0,
+        "bundled_inputs_used": False,
         "replay_executed": False,
         "replay_max_abs_diff": {},
     }
@@ -683,10 +762,62 @@ def verify_exported_bundle(
             if actual != sinfo["sha256"]:
                 errors.append(f"Structure PDB SHA-256 mismatch ({pp.name}): expected {sinfo['sha256']}, got {actual}")
 
+    # PRA-03 (v0.3.1): verify bundled native-import inputs and use them for replay by default.
+    bundled = prov.get("bundled_inputs") or {}
+    bundled_data_file: pathlib.Path | None = None
+    bundled_meta_file: pathlib.Path | None = None
+    if isinstance(bundled, dict) and bundled:
+        for kind in ("data", "metadata"):
+            entry = bundled.get(kind) or {}
+            fname = str(entry.get("bundled_filename", ""))
+            if not fname or "/" in fname or "\\" in fname or ".." in fname:
+                errors.append(f"Unsafe or missing bundled {kind} filename in provenance.json: {fname!r}")
+                continue
+            fp = (bdir / fname).resolve()
+            try:
+                fp.relative_to(bdir)
+            except ValueError:
+                errors.append(f"Bundled {kind} file escapes bundle directory: {fname!r}")
+                continue
+            if not fp.is_file():
+                errors.append(f"Missing bundled {kind} file: {fname}")
+                continue
+            expected = str(entry.get("sha256") or "")
+            if kind == "data" and entry.get("compression") == "gzip":
+                h = hashlib.sha256()
+                try:
+                    with gzip.open(fp, "rb") as gz_in:
+                        for chunk in iter(lambda: gz_in.read(1 << 20), b""):
+                            h.update(chunk)
+                    actual = h.hexdigest()
+                except Exception as exc:
+                    errors.append(f"Bundled data file is not a valid gzip stream ({fname}): {exc}")
+                    continue
+            else:
+                actual = _sha256_path(fp)
+            if not expected or actual != expected:
+                errors.append(f"Bundled {kind} SHA-256 mismatch ({fname}): expected {expected}, got {actual}")
+                continue
+            if kind == "data":
+                bundled_data_file = fp
+            else:
+                bundled_meta_file = fp
+
+    replay_data_source: pathlib.Path | None = pathlib.Path(data_path).resolve() if data_path is not None else None
+    replay_meta_source: pathlib.Path | None = pathlib.Path(meta_path).resolve() if meta_path is not None else None
+    if replay_data_source is None and bundled_data_file is not None:
+        replay_data_source = bundled_data_file
+        checks["bundled_inputs_used"] = True
+    if replay_meta_source is None and bundled_meta_file is not None:
+        replay_meta_source = bundled_meta_file
+        checks["bundled_inputs_used"] = True
+
     # Optional full numerical replay against unmodified decompstat==1.0.1 CLI + replay_uncertainty.py
     if replay:
-        if data_path is None or meta_path is None:
-            errors.append("Replay verification requires both --data and --meta paths.")
+        if replay_data_source is None or replay_meta_source is None:
+            errors.append(
+                "Replay verification requires both --data and --meta paths (or a bundle that retains bundled native inputs)."
+            )
         elif not errors:
             checks["replay_executed"] = True
             params = prov.get("parameters") or {}
@@ -695,8 +826,6 @@ def verify_exported_bundle(
             top_k = int(params["top_k"])
             seed = int(params["seed"])
             cli_cmd = resolve_decompstat_cli_cmd()
-            dp_str = str(pathlib.Path(data_path).resolve())
-            mp_str = str(pathlib.Path(meta_path).resolve())
 
             def _max_csv_diff(ref_csv: pathlib.Path, new_csv: pathlib.Path) -> float:
                 a = pd.read_csv(ref_csv).sort_values(["res_1", "res_2"]).reset_index(drop=True)
@@ -718,6 +847,18 @@ def verify_exported_bundle(
 
             with tempfile.TemporaryDirectory(prefix="decompstat_verify_") as td:
                 tdp = pathlib.Path(td)
+                if (
+                    bundled_data_file is not None
+                    and replay_data_source == bundled_data_file
+                    and (bundled.get("data") or {}).get("compression") == "gzip"
+                ):
+                    dp_use = tdp / "bundled_input.csv"
+                    with gzip.open(bundled_data_file, "rb") as gz_in:
+                        dp_use.write_bytes(gz_in.read())
+                else:
+                    dp_use = replay_data_source
+                dp_str = str(dp_use.resolve())
+                mp_str = str(replay_meta_source.resolve())
                 # 1. Rank stability replay
                 if (bdir / "rank_stability.csv").is_file():
                     out_rs = tdp / "rs.csv"

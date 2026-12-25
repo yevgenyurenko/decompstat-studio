@@ -1,4 +1,4 @@
-# DecompStat Studio User Guide (`v0.3.0rc10`)
+# DecompStat Studio User Guide (`v0.3.1`)
 
 This guide documents scientific conventions, input schemas, structural mapping rules, provenance verification, local security, and troubleshooting for **DecompStat Studio**.
 
@@ -12,7 +12,7 @@ DecompStat Studio provides an interactive, offline-capable graphical interface a
 |---|---|---|
 | `decompstat==1.0.1` | Published statistical backend & CLI | Published (`10.5281/zenodo.23954247`) |
 | `decompstat-mcp` `v0.1.1` | Read-only MCP server for AI assistants | Published (`10.5281/zenodo.25427271`) |
-| `decompstat-studio` `v0.3.0rc10` | Local graphical workbench (this package) | Public beta release candidate |
+| `decompstat-studio` `v0.3.1` | Local graphical workbench (this package) | Corrective maintenance release |
 | DecompStat-2 `polar` / AmberTools GB8 | Polar-response analysis & GPL-3.0 GB8 | **Excluded** from this release |
 
 All statistical estimators are called directly from `decompstat==1.0.1` without modification.
@@ -27,8 +27,26 @@ All statistical estimators are called directly from `decompstat==1.0.1` without 
 python -m venv .venv
 source .venv/bin/activate        # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install decompstat_studio-0.3.0rc10-py3-none-any.whl
+pip install decompstat_studio-0.3.1-py3-none-any.whl
 ```
+
+### Windows standalone installer (recommended for Windows users)
+
+1. Download `DecompStat_Studio_Setup.exe` for v0.3.1 from the release assets page and save it locally.
+2. Double-click the installer. The installer is **unsigned**, so Windows SmartScreen may show
+   *"Windows protected your PC"*: click **More info → Run anyway** only after checking that the file
+   matches the published SHA-256 checksum.
+3. Choose the installation folder (per-user installation, no administrator rights required). Setup
+   bundles a private Python runtime and all dependencies, and creates Start-menu and desktop shortcuts.
+4. Launch **DecompStat Studio** from the Start menu or desktop shortcut. The local browser opens on the
+   authenticated loopback URL (`http://127.0.0.1:5071/login?token=...`); the demo dataset is pre-loaded.
+5. To stop Studio, close the console window or run **Stop DecompStat Studio** from the Start menu.
+6. To uninstall, open **Settings → Apps → Installed apps → DecompStat Studio → Uninstall** (or
+   *Add or remove programs*); the installer removes the application folder and runtime-generated
+   `__pycache__` files. Exported bundles and your own input files are never touched by the uninstaller.
+
+The standalone installer is rebuilt for every release candidate; verify the SHA-256 of the downloaded
+`.exe` against the manifest published with the release before installing.
 
 ### Launching
 
@@ -86,28 +104,80 @@ Allowed metadata sidecar fields (unknown keys are rejected by `decompstat.schema
 
 DecompStat Studio shares a single native importer (`decompstat_studio.core.native_import`) between the **Tab 1 GUI** and the **`decompstat-studio import-native` CLI**. Detection is strictly content-based over full logical CSV records (supporting quoted embedded newlines); filename extensions are never trusted.
 
-### Supported-Format Matrix (`v0.3.0rc10`)
+### Supported-Format Matrix (`v0.3.1`)
 
 | Format / Writer Shape | Support Status | Notes & Refusal Policy |
 |---|---|---|
 | Canonical DecompStat Schema v0.1 (`.csv`, `.csv.gz` + `.yaml`/`.json`) | **Supported** | Unchanged primary format; verified against `decompstat==1.0.1` |
 | AMBER `MMPBSA.py` per-frame binding `DELTAS:` total per-residue CSV (`idecomp=1/2`, `dec_verbose=0`, `-deo`) **with `Location` column** | **Supported** | Preserves `Location` token verbatim as `res_1`, `res_2=DECOMP_PARTNER_ALL`, printed `TOTAL` verbatim; `Frame #` recorded as `amber_analysed_frame_ordinal`; component-sum validation tolerance `<= 1e-4 kcal/mol` (diagnostic only, never modifies printed `TOTAL`) |
-| `gmx_MMPBSA` per-frame binding `DELTAS:` TDC per-residue CSV (`idecomp=1/2`, `dec_verbose=0`, `-deo`) | **Supported** | Handles quoted multiline titles, chain IDs (`R:A:ALA:1`), blank chains (`R::SER:3`), insertion codes (`R:B:GLY:2:A`), and non-consecutive trajectory frame indices (`gmx_trajectory_frame_index`); component-sum validation tolerance `<= 0.05 kcal/mol` (producer rounds terms independently to `0.01 kcal/mol`; printed `TOTAL` preserved verbatim) |
+| `gmx_MMPBSA` 1.5/1.7 per-frame binding `DELTAS:` TDC per-residue CSV (`idecomp=1/2`, `-deo`) with `dec_verbose=0/2` (TDC only) | **Supported** | Handles quoted multiline titles, chain IDs (`R:A:ALA:1`), blank chains (`R::SER:3`), insertion codes (`R:B:GLY:2:A`), and non-consecutive trajectory frame indices (`gmx_trajectory_frame_index`); component-sum validation tolerance `<= 0.05 kcal/mol` (producer rounds terms independently to `0.01 kcal/mol`; printed `TOTAL` preserved verbatim) |
+| `gmx_MMPBSA` 1.7.x per-frame file with `dec_verbose=1/3` (all sections contain `TDC`, `SDC` and `BDC` blocks), including the default `dec_verbose=1` output written automatically since 1.7.0 | **Supported (v0.3.1 / PRA-04)** | Section-aware parser imports **only the printed binding `DELTAS` TDC block**; `SDC`/`BDC` blocks are structurally validated (frame/residue coverage and `SDC+BDC≈TDC` totals within 0.05 kcal/mol) and never used to reconstruct TDC. Preview and provenance report `blocks_found`, `block_used=TDC`, `blocks_unused=[SDC, BDC]`. `dec_verbose` 0/2 and 1/3 are byte-identical producer outputs, so the exact setting is never inferred |
 | Gzip-compressed supported native CSV (`.csv.gz`) | **Supported** | Bounded decompression up to 512 MiB; `.bz2`/`.xz`/`.zip` refused |
 | Averaged-only summaries (`FINAL_DECOMP_MMPBSA.dat` from AMBER or `gmx_MMPBSA` 1.5/1.7) | **Refused (`AVERAGED_ONLY`)** | Requires per-frame `-deo` output; never fabricates time series from averages/SDs |
-| Pairwise decomposition (`idecomp=3/4`, `Resid 1, Resid 2`) | **Refused (`UNSUPPORTED_PAIRWISE`)** | Out of v0.3.0 scope |
-| Sidechain/backbone blocks (`SDC`/`BDC`, `dec_verbose=1/3`) | **Refused (`UNSUPPORTED_SDC_BDC`)** | Re-run with `dec_verbose=0` to export TDC-only per-frame data; never silently discards SDC/BDC |
-| Multiple `DELTAS:` blocks, mixed GB+PB titles, or Mutant/Alanine-scan blocks | **Refused (`UNSUPPORTED_MULTI_BLOCK`)** | Supply one single-protocol, single-run file per input |
+| Pairwise decomposition (`idecomp=3/4`, `Resid 1, Resid 2`) | **Refused (`UNSUPPORTED_PAIRWISE`)** | Out of v0.3.x scope |
+| AMBER `MMPBSA.py` sidechain/backbone blocks (`dec_verbose=1/3`) | **Refused (`UNSUPPORTED_SDC_BDC`)** | Re-run with `dec_verbose=0` and `-deo FINAL_DECOMP_MMPBSA.csv` to export TDC-only per-frame data; SDC/BDC are never silently discarded |
+| Truncated or section-inconsistent native files (frame coverage differs between Complex/Receptor/Ligand/DELTAS, incomplete/duplicated/reordered blocks, missing rows, headers or columns) | **Refused (`INCOMPLETE_SECTION_COVERAGE`, `INCOMPLETE_BLOCK_COVERAGE`, `INCOMPLETE_RECTANGULAR_COVERAGE`, `MALFORMED_ROW`, …)** | Compared across actual frame identifiers (never assuming consecutive frame numbers); genuinely short but internally consistent files are accepted |
+| Output path aliasing an original native input (same path, resolved path, symlink/hardlink or Windows case-insensitive identity) | **Refused (`OUTPUT_ALIASES_INPUT`)** | Applies with and without `--overwrite`; checks run before any output is written |
+| Multiple `DELTAS:` blocks, mixed GB+PB titles, Mutant/Alanine-scan blocks, or unrecognized block headings | **Refused (`UNSUPPORTED_MULTI_BLOCK`)** | Supply one single-protocol, single-run file per input |
 | Stability / non-binding runs (`Complex:`/`Receptor:`/`Ligand:` without `DELTAS:`) | **Refused (`NO_DELTAS_SECTION`)** | Binding decomposition required |
 | ASCII pipe-aligned or tab-delimited tables | **Refused (`UNSUPPORTED_ASCII_TABULAR`)** | Export comma-separated `-deo` CSV |
 | AMBER DELTAS lacking `Location` column or unknown/sentinel residue tokens | **Refused (`AMBIGUOUS_RESIDUE_IDENTITY`)** | Fail-closed against unverified residue identity |
+
+### Native-import quick-start: from `gmx_MMPBSA` output to your first figure
+
+1. **Locate the per-frame file.** Since `gmx_MMPBSA` 1.7.0 the per-frame decomposition CSV is written
+   automatically next to `FINAL_RESULTS_MMPBSA.dat` (default `dec_verbose=1`, which now contains
+   `TDC` + `SDC` + `BDC` blocks in every section). Both default and `dec_verbose=0/2/3` files are
+   accepted by Studio v0.3.1.
+2. **Preview from the command line (optional but recommended):**
+   `decompstat-studio import-native --input FINAL_DECOMP_MMPBSA.csv --inspect-only`
+   This prints the detected format, frames, residues, `blocks_found / block_used / blocks_unused`, and
+   refuses damaged files without writing anything.
+3. **Convert with explicit metadata** (never inferred from filenames):
+   ```bash
+   decompstat-studio import-native \
+     --input FINAL_DECOMP_MMPBSA.csv \
+     --system-id MY_SYSTEM --state-id bound_complex --replica-id R1 --method-id GB2 \
+     --out-dir ./studio_inputs --output-stem my_system_gb2
+   ```
+   Or use **Tab 1 → Import Native AMBER MMPBSA.py / gmx_MMPBSA Per-Frame Output** in the GUI: paste
+   the path, click **Preview Native File(s)**, confirm the metadata fields, then **Convert & Load**.
+   Choose a persistent output directory if you want the canonical files kept outside the session.
+4. **Run the analysis** (sidebar): choose protocol(s), `top_k`, bootstrap replicates and seed, then
+   click **Run DecompStat Analysis**. Open Tab 2 (uncertainty), Tab 3 (paired protocol difference) and
+   Tab 4 (rank stability) to inspect results.
+5. **Export and replay:** in Tab 6 click **Export Reproducible Provenance Bundle**. Native-import
+   bundles retain the converted canonical CSV (gzip) and metadata inside the bundle, so
+   `decompstat-studio verify <bundle> --replay` succeeds later even after the original session ended
+   and temporary inputs were removed.
+6. **If a file is refused, read the code and remedy.** An averaged `.dat` summary cannot be repaired;
+   use the `--rewrite-output` workaround below when a `gmx_MMPBSA` per-frame file must be regenerated
+   instead of repeating the whole calculation.
+
+#### `gmx_MMPBSA --rewrite-output` workaround and its limitations
+
+For `gmx_MMPBSA` 1.7.x runs whose per-frame output must be regenerated (for example to obtain a clean
+TDC-only file), `gmx_MMPBSA` can rewrite its `FINAL_*` output files from the existing temporary files
+**without repeating the MD or the calculation**:
+
+1. **Back up** your existing `FINAL_*` outputs first (the rewrite replaces them).
+2. Edit `_GMXMMPBSA_info`: set `dec_verbose = 0` (or `2`) in the input parameters stored there.
+3. Run `gmx_MMPBSA --rewrite-output` (with the same working directory/temporary files still present).
+4. Re-import the regenerated per-frame CSV into Studio.
+
+Limitations: the command **overwrites existing `FINAL_*` files**; it requires the original temporary
+files of the run to still exist; it never changes any printed TDC values; and Studio never rewrites
+your `gmx_MMPBSA` files automatically. With v0.3.1 the default 1.7.x file with `dec_verbose=1` is
+already accepted, so this workaround is needed only for remaining refusal cases. Studio always
+refuses to write an output file that would alias or overwrite one of your original native input files,
+even with `--overwrite`.
 
 ### Scientific Invariants for Native Imports
 - **Explicit user metadata required:** `System ID` (`system_id`), `State ID` (`state_id`), `Protocol ID` (stored in canonical `method_id`, e.g. `GB2`, `GB5`, `PB`), and `Replica ID` (`replica_id`, 1 file = 1 replica) must always be confirmed explicitly; never inferred from filenames.
 - **No fabricated physical time:** `time_ps` is omitted unless explicitly supplied by the user.
 - **Two-protocol comparison assembly:** Supply two native `-deo` CSV files in Tab 1 or via repeated `--input` / `--method-id` on `decompstat-studio import-native`. Duplicate `(system, state, replica, method)` groups are rejected; AMBER and `gmx_MMPBSA` residue tokens and frame semantics are never silently equated; `snapshots_shared_across_methods` defaults to **`false`** and requires explicit user confirmation + matching `(system, state, replica)`, compatible frame semantics, and overlapping snapshots before paired comparisons are allowed.
 - **3D colouring safeguard:** For native imports, 3D residue colouring in Tab 5 is disabled fail-closed because residue name and number matches alone do not establish unambiguous biological correspondence to a PDB structure.
-- **Provenance & replay:** Converted metadata stores every original file's basename, SHA-256, detected producer/format, conversion rules, warnings, and canonical CSV SHA-256; exported bundles propagate this provenance into `provenance.json` and remain fully verifiable via `decompstat-studio verify --replay`.
+- **Provenance & replay:** Converted metadata stores every original file's basename, SHA-256, detected producer/format, `blocks_found` / `block_used` / `blocks_unused`, conversion rules, warnings, and canonical CSV SHA-256; exported bundles propagate this provenance into `provenance.json`, retain the converted canonical CSV (gzip) and metadata for native imports, and remain fully verifiable via `decompstat-studio verify --replay` after the original session has ended.
 
 ---
 
@@ -149,8 +219,8 @@ This prevents coincidental residue-name collisions in renumbered or shifted stru
 ### 3D Visual Encoding & Legends
 
 - **Energy Colour Scale:** Auto-scaled symmetrically (`±max|E|` over mapped residues) or fixed via **Manual symmetric cap**. Diverging colourblind-safe palette: blue (`#0072B2`, stabilizing) → light neutral (`#F5F5F5`, `0`) → vermilion (`#D55E00`, destabilizing).
-- **Uncertainty Encoding:** 95% CI width maps to ribbon/CA thickness (dual-channel mode) or viridis-derived sequential colour (`#31688E` → `#FDE725`).
-- **No-data / unmapped / excluded residues:** Rendered distinctly as thin, translucent neutral slate (`#94A3B8`, opacity `0.48`) with no CA hotspot bead, never confused with `0.0 kcal/mol`.
+- **Uncertainty Encoding:** 95% CI width maps to ribbon/CA thickness (dual-channel mode) or viridis-derived sequential colour (`#31688E` → `#FDE725`). In **Protocol difference in residue energy** mode the thickness is driven by the **paired** 95% interval width (`ci_high − ci_low` from `paired_comparison.csv`), scaled separately from the primary interval; the legend, selected-residue label and hover text report the paired values.
+- **No-data / unmapped / excluded residues:** Rendered distinctly as thin, translucent neutral slate (`#94A3B8`, opacity `0.48`) with no CA hotspot bead, never confused with `0.0 kcal/mol`. Missing paired results (residue not compared) and missing top-k probabilities stay missing (table cells are empty, not `0`), are drawn in this no-data style, and the paired 3D mode is disabled with an explanation when a run has no paired comparison results.
 
 ---
 
@@ -159,6 +229,9 @@ This prevents coincidental residue-name collisions in renumbered or shifted stru
 - **Moving-block bootstrap 95% CIs:** Computed by `decompstat.uncertainty.block_bootstrap_mean`. They account partially for lag autocorrelation via statistical inefficiency `g` and effective sample size `N_eff = N / g`, with block length derived from `g`.
 - **Nominal & unadjusted:** Intervals are **nominal** and **not** corrected for multiple comparisons across residues. Do not treat `CI excludes 0` in Tab 3 as a multiplicity-adjusted hypothesis test.
 - **Backend warnings:** Always inspect `g_backend` and `warning` (`short_series_uncertainty_exploratory`, `large_g_relative_to_n_interpret_ci_with_caution`) displayed in Tab 2, plot hover tooltips, 3D tooltips, `residue_uncertainty.csv`, and `report.html`.
+- **Nominal rank intervals:** Rank intervals (`rank_ci_low`, `rank_ci_high`) and top-k inclusion probabilities are **nominal** bootstrap quantiles computed with one block length derived from the per-snapshot mean energy over all residues. They are **not** calibrated coverage probabilities: when a few slowly fluctuating hotspots move against a fast background, the shared block length can be much smaller than the hotspots' own statistical inefficiency and the nominal 95% rank intervals can be substantially too narrow. Use them as a stability description for this trajectory, not as a probability that a residue is a true hotspot.
+- **Rank-dependence warning (PRA-07):** When at least one top-`k` residue has a per-residue statistical inefficiency `g` at least **twice** the aggregate `g` used for rank resampling, Studio prints an explicit warning in the warnings panel, exports and report (with the flagged residues and both `g` values). The designed estimator is unchanged; the warning is a diagnostic, not a correction.
+- **Running-mean trace:** The trajectory plot in Tab 2 shows the per-snapshot energy and its running mean only. A flat running mean does **not** prove convergence.
 - **`naive_sem_comparison_only`:** Shown strictly to illustrate how naive i.i.d. standard errors underestimate uncertainty under autocorrelation.
 
 ---
@@ -170,6 +243,7 @@ Each export writes a new, non-overwriting directory containing:
 - `provenance.json` (`schema: "decompstat-studio-provenance-v0.3"`): Studio version & Git commit, `decompstat` and dependency versions, input dataset/metadata SHA-256 digests, optional PDB filename/SHA-256/CA count, `StructureMapper` parameters and class counts, scientific configuration, and output file SHA-256 digests
 - `replay_cli.sh`, `replay_cli.ps1`, `replay_uncertainty.py`
 - `report.html` (offline standalone HTML summary)
+- **For native imports (PRA-03, v0.3.1):** the converted canonical CSV (gzip-compressed) and its metadata are retained inside the bundle (for example `my_system_gb2_canonical.csv.gz` and `my_system_gb2_canonical_metadata.yaml`) and listed in `provenance.json` under `bundled_inputs` / `input_bundling`. They are checksum-verified and used automatically by `verify --replay`.
 
 Verify any exported bundle from the terminal:
 
@@ -177,7 +251,11 @@ Verify any exported bundle from the terminal:
 # Integrity check of all exported artifacts against provenance.json:
 decompstat-studio verify /path/to/bundle
 
-# Full input-hash + unmodified decompstat==1.0.1 numerical replay verification:
+# Native-import bundle: uses the bundled converted CSV/metadata retained in the bundle
+# (no --data/--meta needed; works after the session ended and temporary inputs were removed):
+decompstat-studio verify /path/to/bundle --replay
+
+# Canonical (non-native) dataset: keep the original input files; verify hashes and replay:
 decompstat-studio verify /path/to/bundle \
   --data /path/to/data.csv \
   --meta /path/to/meta.yaml \
@@ -185,7 +263,7 @@ decompstat-studio verify /path/to/bundle \
   --replay
 ```
 
-`decompstat-studio verify` exits `0` only if every check passes, and exits non-zero (`1`) with an explicit diagnostic report on any missing file, checksum mismatch, or numerical replay discrepancy.
+`decompstat-studio verify` exits `0` only if every check passes, and exits non-zero (`1`) with an explicit diagnostic report on any missing file, checksum mismatch, or numerical replay discrepancy. Canonical (non-native) datasets are **not** copied into bundles; their `provenance.json` states plainly which original files must be kept to verify and replay.
 
 ---
 
@@ -210,5 +288,5 @@ Tab 5 uses locally bundled `3Dmol.js` (WebGL). If the viewer displays a **3D mol
 | Pairwise decompositions (multiple `res_2` per `res_1`) | Full tables, plots & exports; 3D residue colouring disabled with explanation |
 | Renumbered/mismatched PDB structures without known explicit offset | Fail-closed (3D colouring disabled) |
 | Nameless residue identifiers (`H:57`, `385`) in 3D | Unverified (never coloured) |
-| mmCIF, multi-model PDBs, HETATM/ligand 3D colouring | Out of scope in `v0.3.0rc10` |
-| DecompStat-2 polar-response (`polar`) or AmberTools GPL-3.0 GB8 | Excluded from `v0.3.0rc10` |
+| mmCIF, multi-model PDBs, HETATM/ligand 3D colouring | Out of scope in `v0.3.1` |
+| DecompStat-2 polar-response (`polar`) or AmberTools GPL-3.0 GB8 | Excluded from `v0.3.1` |

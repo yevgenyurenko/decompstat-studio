@@ -121,13 +121,13 @@ def make_uncertainty_bar_plot(unc_df: pd.DataFrame, energy_unit: str = "kcal/mol
 
 
 def make_trace_convergence_plot(trace_data: dict[str, list[float]] | None, entity_id: str, energy_unit: str = "kcal/mol") -> figure:
-    """Interactive trajectory energy trace + cumulative running mean convergence plot."""
+    """Interactive trajectory energy trace + cumulative running mean (no convergence verdict)."""
     if not trace_data or not trace_data.get("step"):
-        return make_empty_plot("Select a residue to view trajectory convergence", height=280)
+        return make_empty_plot("Select a residue to view its energy trace", height=280)
 
     src = ColumnDataSource(trace_data)
     p = figure(
-        title=f"Trajectory Energy & Cumulative Convergence — {entity_id}",
+        title=f"Trajectory Energy & Running Mean — {entity_id}",
         x_axis_label="Snapshot Index (chronological order)",
         y_axis_label=f"Energy ({energy_unit})",
         height=290,
@@ -135,11 +135,11 @@ def make_trace_convergence_plot(trace_data: dict[str, list[float]] | None, entit
         tools="pan,wheel_zoom,box_zoom,reset,save",
     )
     p.line("step", "energy", source=src, color=SLATE_MUTED, line_width=1.1, alpha=0.65, legend_label="Snapshot E(t)")
-    cum = p.line("step", "cum_mean", source=src, color=OKABE_BLUE, line_width=2.6, legend_label="Cumulative Mean")
+    cum = p.line("step", "cum_mean", source=src, color=OKABE_BLUE, line_width=2.6, legend_label="Running Mean")
     p.add_tools(
         HoverTool(
             renderers=[cum],
-            tooltips=[("Step", "@step"), ("Snapshot E", "@energy{0.000}"), ("Cumulative Mean", "@cum_mean{0.000}")],
+            tooltips=[("Step", "@step"), ("Snapshot E", "@energy{0.000}"), ("Running Mean", "@cum_mean{0.000}")],
         )
     )
     p.legend.location = "top_right"
@@ -154,9 +154,9 @@ def make_paired_forest_plot(
     energy_unit: str = "kcal/mol",
     top_n: int = 24,
 ) -> figure:
-    """Forest plot of paired target - ref ΔΔE with nominal 95% moving-block bootstrap CIs."""
+    """Forest plot of the paired protocol difference in residue energy (target - ref) with nominal 95% CIs."""
     if paired_df.empty:
-        return make_empty_plot("Paired Protocol Comparison Forest Plot (Select a second method to compare)")
+        return make_empty_plot("Protocol difference in residue energy: select a second protocol to compare")
 
     df = _with_axis(paired_df)
     diff_col = "mean_diff_target_minus_ref" if "mean_diff_target_minus_ref" in df.columns else "mean_diff"
@@ -178,8 +178,8 @@ def make_paired_forest_plot(
 
     p = figure(
         y_range=df["_axis"].tolist(),
-        title=f"Paired ΔΔE ({target_method} − {ref_method}): Top-{len(df)} Shifts with Nominal 95% Block-Bootstrap CI",
-        x_axis_label=f"ΔΔE = {target_method} − {ref_method} ({energy_unit})",
+        title=f"Protocol Difference in Residue Energy ({target_method} − {ref_method}): Top-{len(df)} Shifts with Nominal 95% Block-Bootstrap CI",
+        x_axis_label=f"Protocol difference = {target_method} − {ref_method} ({energy_unit})",
         height=max(380, 22 * len(df) + 100),
         sizing_mode="stretch_width",
         tools="pan,wheel_zoom,box_zoom,reset,save",
@@ -193,7 +193,7 @@ def make_paired_forest_plot(
             renderers=[pts],
             tooltips=[
                 ("Entity (res_1 :: res_2)", "@_axis"),
-                ("ΔΔE (Target-Ref)", "@diff_val{0.000}"),
+                ("Protocol difference (Target−Ref)", "@diff_val{0.000}"),
                 ("95% CI", "[@ci_low{0.000}, @ci_high{0.000}]"),
                 ("CI Excludes 0 (nominal, unadjusted)", "@ci_excludes_zero"),
                 ("g_backend", "@g_backend"),
@@ -254,7 +254,7 @@ def make_rank_stability_plot(rs_df: pd.DataFrame, top_k: int = 10, top_n: int = 
         )
     )
     p1.add_layout(
-        Title(text="Rank CIs are nominal bootstrap quantiles; g / N_eff here refer to the per-snapshot-mean series.",
+        Title(text="Rank CIs are nominal bootstrap quantiles, not calibrated coverage probabilities; g / N_eff here refer to the per-snapshot-mean series used for rank resampling.",
               text_font_style="italic", text_font_size="9pt"),
         "below",
     )

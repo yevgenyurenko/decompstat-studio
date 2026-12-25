@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.3.1] — 2026-12-25 (corrective maintenance candidate)
+
+### Added
+- **PRA-04 — native `gmx_MMPBSA` 1.7.x per-frame import (`dec_verbose` 1/3):** Section-aware parser validates every `TDC`/`SDC`/`BDC` block in `Complex:`, `Receptor:`, `Ligand:` and `DELTAS:` and imports **only the printed binding `DELTAS` `TDC` block**. Printed energies, frame identifiers, residue identifiers and row order are preserved verbatim; `TDC` is never reconstructed from `SDC + BDC`. Preview (CLI `--inspect-only --json` and GUI preview) and provenance/metadata report `blocks_found`, `block_used=TDC` and `blocks_unused=[SDC, BDC]`. The exact `dec_verbose` setting is never inferred (0/2 and 1/3 formats are byte-identical). AMBER `MMPBSA.py` SDC/BDC refusal, averaged-only, pairwise and multi-block/mutant refusals are unchanged.
+- **Input integrity:** Native files that are demonstrably truncated or inconsistent across sections are refused (`INCOMPLETE_SECTION_COVERAGE`, `INCOMPLETE_BLOCK_COVERAGE`, `INCONSISTENT_BLOCK_TOTALS`, …). Frame coverage is compared across native sections using actual frame identifiers (no assumption of consecutive frame numbers); genuinely short but internally consistent datasets are accepted. Output paths that alias or overwrite any original input file (resolved path, symlink/hardlink or Windows case-insensitive identity) are refused with `OUTPUT_ALIASES_INPUT` before anything is written, including with `--overwrite`.
+- **PRA-03 — self-contained native-import bundles:** Exported bundles for native imports retain the converted canonical CSV (gzip) and metadata; `decompstat-studio verify <bundle> --replay` uses them automatically after the session ends and temporary inputs are removed. Canonical (non-native) bundles state plainly which original files must be kept.
+- **PRA-07 — rank-stability diagnostic warning:** When a top-`k` residue has a per-residue statistical inefficiency `g` at least twice the aggregate `g` used for rank resampling, a warning is added to the warnings panel, exports and `report.html` (and `rank_g_diagnostic` in the result). No estimator changed.
+- **Documentation:** concise native-import quick-start guide, `gmx_MMPBSA --rewrite-output` workaround and overwrite limitations, improved Windows standalone installer instructions, nominal rank-interval wording.
+- **Draft release notes:** `docs/RELEASE_NOTES_v0.3.1.md`.
+
+### Fixed
+- **PRA-01 — paired 3D thickness:** The 3D view mode now called *Protocol difference in residue energy* uses the paired 95% interval width (`ci_high − ci_low` from `paired_comparison.csv`) for ribbon/CA thickness, legend, selected-residue label and hover text, with a separate paired scale (`paired_ci_max`). Other modes are unchanged.
+- **PRA-02 — missing values:** Missing paired results and missing top-k probabilities remain missing (`None`, empty table cells) and are drawn in the neutral *no data* style; the paired 3D mode is disabled with an explanation when a run has no paired comparison results.
+- **PRA-05 / PRA-06:** Paired overlap message now reports the true counts (`80 shared snapshots, 48 residues (none dropped)`) instead of a raw backend dictionary; rank agreement reads the backend's `n_common_pairs` field.
+- **PRA-14 / PRA-18:** Wording corrections: "Protocol difference in residue energy" instead of "ΔΔE"; plain headings without backend function names; native labels no longer repeat `DECOMP_PARTNER_ALL`; trajectory trace titled "Trajectory Energy & Running Mean" with an explicit note that a flat running mean does not prove convergence.
+
+### Unchanged scientific invariants
+- `decompstat==1.0.1` pin and all estimators; existing valid numerical results; DecompStat MCP; DecompStat-2; previously published GitHub and Zenodo artifacts.
+
+---
+
 ## [0.3.0rc10] — 2026-12-22
 
 ### Fixed (Consolidated Pre-Release Audit Remediation — DSS-001 through DSS-007 & X8)

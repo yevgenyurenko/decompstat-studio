@@ -1,4 +1,6 @@
-# DecompStat Studio (`v0.3.0rc10` — First Public Beta)
+# DecompStat Studio (`v0.3.1` — Corrective Maintenance Candidate)
+
+> **v0.3.1 candidate status:** this source tree implements the consolidated corrective maintenance candidate (PRA-01–PRA-07, input integrity, documentation). It is **not yet published**; the public release remains `v0.3.0rc10` (tag `v0.3.0rc10`, DOI `10.5281/zenodo.25544837`) until separate author approval. See `CHANGELOG.md` and `docs/RELEASE_NOTES_v0.3.1.md`.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25544837.svg)](https://doi.org/10.5281/zenodo.25544837)
@@ -59,7 +61,7 @@ Requires **Python 3.11–3.13** (no AMBER, GROMACS, or external database install
 python3 -m venv decompstat-studio-env
 source decompstat-studio-env/bin/activate
 python -m pip install --upgrade pip
-pip install decompstat_studio-0.3.0rc10-py3-none-any.whl
+pip install decompstat_studio-0.3.1-py3-none-any.whl
 ```
 
 **Windows (PowerShell):**
@@ -68,10 +70,10 @@ pip install decompstat_studio-0.3.0rc10-py3-none-any.whl
 py -3 -m venv decompstat-studio-env
 .\decompstat-studio-env\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install decompstat_studio-0.3.0rc10-py3-none-any.whl
+pip install decompstat_studio-0.3.1-py3-none-any.whl
 ```
 
-> `pyproject.toml` pins the exact published scientific backend (`decompstat==1.0.1` via its canonical Zenodo wheel URL with SHA-256 digest verification), so a standard non-editable `pip install` resolves and verifies all scientific dependencies automatically. You may also install from the source archive (`pip install decompstat_studio-0.3.0rc10.tar.gz`).
+> `pyproject.toml` pins the exact published scientific backend (`decompstat==1.0.1` via its canonical Zenodo wheel URL with SHA-256 digest verification), so a standard non-editable `pip install` resolves and verifies all scientific dependencies automatically. You may also install from the source archive (`pip install decompstat_studio-0.3.1.tar.gz`).
 
 ### 2. Launch the local graphical workbench
 

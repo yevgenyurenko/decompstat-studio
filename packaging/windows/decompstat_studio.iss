@@ -1,6 +1,6 @@
 ; Inno Setup 6 Script for DecompStat Studio (Standalone Windows x64, Zero Admin, 100% Offline)
 #ifndef AppVersion
-  #define AppVersion "0.3.0rc10"
+  #define AppVersion "0.3.1"
 #endif
 #ifndef StageDir
   #define StageDir "stage"

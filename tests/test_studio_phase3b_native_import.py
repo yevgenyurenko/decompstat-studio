@@ -51,7 +51,18 @@ def _make_amber_multiframe(
         "",
         "Total Energy Decomposition:",
         "Frame #,Residue,Internal,van der Waals,Electrostatic,Polar Solvation,Non-Polar Solv.,TOTAL",
-        "1,1,0.000,-1.000,-2.000,0.500,0.000,-2.500",
+    ]
+    # Per-frame Complex TDC block covering the same frames/residues as DELTAS (v0.3.1 cross-section
+    # frame-coverage integrity check; AMBER per-molecule tables use numeric residue indices).
+    for f in range(1, n_frames + 1):
+        for idx in range(len(residues)):
+            c_vdw = round(-1.5 - 0.4 * idx - 0.03 * ((f + idx) % 5), 4)
+            c_ele = round(-2.2 + 0.5 * idx + 0.02 * ((f * 2 + idx) % 7), 4)
+            c_pol = round(1.1 - 0.1 * idx + 0.01 * (f % 4), 4)
+            c_npv = round(-0.2 - 0.05 * idx, 4)
+            c_tot = round(c_vdw + c_ele + c_pol + c_npv, 4)
+            lines.append(f"{f},{idx + 1},0.0000,{c_vdw:.4f},{c_ele:.4f},{c_pol:.4f},{c_npv:.4f},{c_tot:.4f}")
+    lines += [
         "",
         "DELTAS:",
         "",
@@ -620,9 +631,17 @@ def test_real_local_gmx_and_250f_amber_sdc_bdc_refusal_and_tdc_parity(tmp_path: 
 
     if gmx_env and pathlib.Path(gmx_env).is_file():
         gmx_p = pathlib.Path(gmx_env)
-        # Unmodified file has dec_verbose=1 (TDC + SDC + BDC) -> MUST refuse fail-closed!
+        # v0.3.1 (PRA-04): an unmodified gmx_MMPBSA dec_verbose=1 per-frame file (TDC + SDC + BDC)
+        # is accepted; only the binding DELTAS TDC block is imported and SDC/BDC are reported as unused.
         info_raw = inspect_native_decomposition(gmx_p)
-        assert info_raw.supported is False and info_raw.error_code == "UNSUPPORTED_SDC_BDC"
+        assert info_raw.supported is True
+        assert info_raw.block_used == "TDC"
+        assert "SDC" in info_raw.blocks_unused and "BDC" in info_raw.blocks_unused
+        raw_gmx = convert_native_to_canonical(
+            NativeSourceSpec(gmx_p, "LOCAL_GMX_SYS", "bound", "GB_GMX", "R1"),
+            tmp_path / "real_gmx_raw_out",
+            output_stem="real_gmx_raw",
+        )
         # TDC-only extract preserving exact quoted multiline title & real gmx_MMPBSA 1.5.0.3 DELTAS TDC rows
         tdc_gmx = _extract_deltas_tdc_only_temp(gmx_p, tmp_path / "real_gmx_tdc_only.csv")
         conv_gmx = convert_native_to_canonical(
@@ -630,6 +649,8 @@ def test_real_local_gmx_and_250f_amber_sdc_bdc_refusal_and_tdc_parity(tmp_path: 
             tmp_path / "real_gmx_out",
             output_stem="real_gmx_tdc",
         )
+        # Printed DELTAS TDC rows are identical between the raw multi-block file and the TDC-only extract
+        assert raw_gmx.canonical_csv_sha256 == conv_gmx.canonical_csv_sha256
         df_gmx = pd.read_csv(conv_gmx.canonical_csv_path, dtype={"res_1": str})
         assert conv_gmx.n_frames == 2 and conv_gmx.n_entities == 28 and conv_gmx.n_rows == 56
         assert sorted(df_gmx["frame_id"].unique().tolist()) == [1, 11]

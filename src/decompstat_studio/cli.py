@@ -77,6 +77,8 @@ def _cmd_verify(argv: list[str]) -> int:
         print(f"  Output files verified: {report['output_files_matched']} / {report['output_files_checked']}")
         if report["input_files_checked"]:
             print(f"  Input files verified:  {report['input_files_checked']}")
+        if report.get("bundled_inputs_used"):
+            print("  Bundled inputs:        used (converted CSV/metadata retained inside the bundle)")
         if report["replay_executed"]:
             for fname, diff in report["replay_max_abs_diff"].items():
                 print(f"  Replay parity ({fname}): max_abs_diff = {diff:.3e}")
@@ -169,6 +171,12 @@ def _cmd_import_native(argv: list[str]) -> int:
                     tag = "SUPPORTED" if r["supported"] else f"REFUSED [{r['error_code']}]"
                     print(f"{r['source_basename']}: {tag}")
                     print(f"  Producer / Shape: {r['producer']} | {r['format_shape']}")
+                    if r.get("blocks_found"):
+                        unused = ", ".join(r.get("blocks_unused") or []) or "none"
+                        print(
+                            f"  Blocks found: {', '.join(r['blocks_found'])} | Block used: {r.get('block_used') or 'none'} "
+                            f"| Blocks not imported: {unused}"
+                        )
                     if r["supported"]:
                         print(f"  Frames: {r['n_frames']} ({r['frame_min']}..{r['frame_max']}) | Entities: {r['n_entities']} | Rows: {r['n_rows']}")
                         print(f"  Frame semantics: {r['frame_semantics']} | Max |TOTAL-sum|: {r['max_component_sum_diff']:.3e}")
